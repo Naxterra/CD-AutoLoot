@@ -46,253 +46,6 @@ constexpr COLORREF kRarityColors[6] = {
     RGB(255, 77, 94),   // 5: Mythic (Crimson)
 };
 
-struct UiStrings {
-    const wchar_t* header_hint;
-    const wchar_t* bag_full_fmt;
-    const wchar_t* bag_fmt;
-    const wchar_t* world_idle;
-    const wchar_t* tab_loot_on;
-    const wchar_t* tab_loot_off;
-    const wchar_t* tab_sell_on;
-    const wchar_t* tab_sell_off;
-    const wchar_t* tab_hotkeys;
-
-    // Auto-Loot tab
-    const wchar_t* range_fmt;
-    const wchar_t* sec_loot_types;
-    const wchar_t* toggle_labels[13];
-    const wchar_t* sec_min_rarity;
-    const wchar_t* rarity_names[6];
-    const wchar_t* rarity_hint;
-    const wchar_t* btn_sweep;
-    const wchar_t* btn_dump;
-
-    // Auto-Sell tab
-    const wchar_t* sell_enable_title;
-    const wchar_t* sell_enable_sub_ok;
-    const wchar_t* sell_enable_sub_unavail;
-    const wchar_t* sell_protect_tools;
-    const wchar_t* sell_protect_quest;
-    const wchar_t* sell_keep_best_equip;
-    const wchar_t* sell_learned_papers;
-    const wchar_t* sec_default_sell;
-    const wchar_t* default_sell_label;
-    const wchar_t* sec_cat_overrides;
-    const wchar_t* cat_titles[5];
-    const wchar_t* cat_subtitles[5];
-    const wchar_t* sell_rules[7];
-    const wchar_t* sell_def_fmt;
-    const wchar_t* sec_protected;
-    const wchar_t* protected_body;
-    const wchar_t* stats_fmt;
-    const wchar_t* btn_sell_now;
-    const wchar_t* btn_reset_sell;
-
-    // Hotkeys tab
-    const wchar_t* hk_banner_title;
-    const wchar_t* hk_banner_sub;
-    const wchar_t* hk_titles[6];
-    const wchar_t* hk_subtitles[6];
-    const wchar_t* hk_audio_title;
-    const wchar_t* hk_audio_sub;
-    const wchar_t* hk_press_key;
-    const wchar_t* hk_capture_title;
-    const wchar_t* hk_capture_body;
-    const wchar_t* hk_idle_title;
-    const wchar_t* hk_idle_body;
-    const wchar_t* btn_reset_hotkeys;
-    const wchar_t* btn_unbind_hotkey;
-
-    // Shared footer
-    const wchar_t* btn_close;
-};
-
-constexpr UiStrings kUiStringsEn = {
-    L"Drag | Tab: switch | %ls/Esc: close",
-    L"BAG %u/%u FULL",
-    L"BAG %u/%u",
-    L"WORLD IDLE",
-    L"LOOT (ON)",
-    L"LOOT (OFF)",
-    L"SELL (ON)",
-    L"SELL (OFF)",
-    L"HOTKEYS",
-
-    L"LOOT RANGE:  %.0f m",
-    L"LOOT TYPES & SAFETY",
-    {
-        L"Auto-Loot Enabled",
-        L"Dead Bodies & Carcasses",
-        L"Ground Items",
-        L"Furniture & Housing",
-        L"Herbs & Plants",
-        L"Ores, Stone & Wood",
-        L"Other Supplies",
-        L"Insects & Critters",
-        L"Live Birds",
-        L"Live Fish",
-        L"Stop When Full",
-        L"Extract Unmined Ore Veins (No Pickaxe)",
-        L"Allow Stealing (Town / Owned Items)",
-    },
-    L"MINIMUM LOOT RARITY",
-    {L"All", L"Uncommon", L"Rare", L"Epic", L"Legendary", L"Mythic"},
-    L"Applies to ground loot, furniture, critters, birds, and fish.",
-    L"Sweep Now",
-    L"Dump Log",
-
-    L"Auto-Sell Anywhere (Merchant + Reputation Price)",
-    L"Sells matching bag items at exact region merchant prices.",
-    L"Auto-Sell symbols unavailable for this game binary build.",
-    L"Keep 1 of Each Tool & Protect Ammo (Sell Extra Tools)",
-    L"Protect Active Quest Items & Materials",
-    L"Keep Best Gear per Type (Spear, Bow, etc.)",
-    L"Sell Learned Papers, Books & Recipes (Sellable Only)",
-    L"DEFAULT SELL THRESHOLD",
-    L"Default Sell Rule",
-    L"SELL RULES BY CATEGORY",
-    {L"Equipment", L"Edibles", L"Materials & Critters", L"Sockets & Jewels", L"Junk & Valuables"},
-    {
-        L"Weapons, Armor, Shields, Accessories",
-        L"Food & Potions",
-        L"Crafting, Fish, Insects, Extra Tools",
-        L"Socket Crystals & Jewels (Kept by Default)",
-        L"Vendor Junk & DreamStars",
-    },
-    {L"Keep All", L"< Uncommon", L"< Rare", L"< Epic", L"< Legendary", L"< Mythic", L"Sell All"},
-    L"Def (%ls)",
-    L"ALWAYS PROTECTED (NEVER SOLD)",
-    L"Equipped gear, locked items, unsellables, quest items, keys, money, unread/unlinked papers, permits, trade goods & SellExcludeItemKeys.",
-    L"Session Sold: %u stack(s)   |   Earned: +%lld Silver   |   Rep Rate: %.0f%%",
-    L"Sell Now",
-    L"Reset Rules",
-
-    L"Click any row to rebind (Keyboard or Mouse 3/4/5)",
-    L"Tip: Turn off Auto-Loot to loot only on Manual Sweep.",
-    {
-        L"Open / Close Menu",
-        L"Toggle Auto-Loot",
-        L"Manual Loot Sweep",
-        L"Cycle Loot Range",
-        L"Dump Nearby Log",
-        L"Sell Matching Now",
-    },
-    {
-        L"Shows or hides this overlay (always stays bound)",
-        L"Switches continuous Auto-Loot on or off",
-        L"Loots your radius once (works with Auto-Loot off)",
-        L"Cycles range presets (10m, 20m, 35m, 50m, 100m)",
-        L"Writes nearby actors & inventory details to log",
-        L"Runs a one-shot Auto-Sell pass with your rules",
-    },
-    L"Audio Feedback (Menu & Hotkey Sounds)",
-    L"Plays soft chimes when opening the menu or pressing hotkeys",
-    L"Press key...",
-    L"WAITING FOR KEY OR MOUSE 3 / 4 / 5...",
-    L"Press Esc to cancel, or Delete / Backspace to unbind (Menu key stays bound). LMB, RMB, and bare Shift/Ctrl/Alt are ignored.",
-    L"SAVED AUTOMATICALLY TO NAXAUTOLOOT.INI",
-    L"Readable names (G, F8, Mouse4, Insert, None) and hex VK codes both work in NaxAutoLoot.ini.",
-    L"Reset Hotkeys",
-    L"Unbind Key",
-
-    L"Close",
-};
-
-constexpr UiStrings kUiStringsDe = {
-    L"Ziehen · Tab wechselt · %ls/Esc schließt",
-    L"%u/%u VOLL",
-    L"%u/%u PLÄTZE",
-    L"KEINE SPIELDATEN",
-    L"BEUTE (AN)",
-    L"BEUTE (AUS)",
-    L"VERKAUF (AN)",
-    L"VERKAUF (AUS)",
-    L"TASTENBELEGUNG",
-
-    L"SAMMELRADIUS:  %.0f m",
-    L"BEUTEARTEN UND SCHUTZ",
-    {
-        L"Automatisch einsammeln",
-        L"Leichen & Kadaver",
-        L"Beute am Boden",
-        L"Möbel & Deko",
-        L"Kräuter & Pflanzen",
-        L"Erz, Stein & Holz",
-        L"Sonstige Vorräte",
-        L"Insekten & Kleintiere",
-        L"Lebende Vögel",
-        L"Lebende Fische",
-        L"Bei vollem Inventar aus",
-        L"Unabgebaute Erzadern extrahieren",
-        L"Diebstahl erlauben (Stadt / Besitz)",
-    },
-    L"MINDESTSELTENHEIT",
-    {L"Alle", L"Ungewöhnlich", L"Selten", L"Episch", L"Legendär", L"Mythisch"},
-    L"Gilt für Bodenbeute, Möbel, Kleintiere, Vögel und Fische.",
-    L"Jetzt sammeln",
-    L"Diagnose",
-
-    L"Automatisch verkaufen",
-    L"Zum örtlichen Händlerpreis unter Berücksichtigung des Rufs.",
-    L"In dieser Spielversion nicht verfügbar.",
-    L"Je ein Werkzeug behalten & Munition schützen",
-    L"Gegenstände für aktive Quests schützen",
-    L"Beste Ausrüstung je Typ behalten",
-    L"Gelernte Papiere, Bücher & Rezepte verkaufen",
-    L"STANDARDREGEL FÜR DEN VERKAUF",
-    L"Verkaufsgrenze",
-    L"VERKAUFSREGELN NACH KATEGORIE",
-    {L"Ausrüstung", L"Nahrung & Tränke", L"Material & Kleintiere", L"Sockel & Juwelen", L"Tand & Wertsachen"},
-    {
-        L"Waffen, Rüstung, Schilde, Schmuck",
-        L"Lebensmittel und Tränke",
-        L"Fische, Insekten, übrige Werkzeuge",
-        L"Sockel-Kristalle & Juwelen (Standard: Behalten)",
-        L"Tand & Traumsterne",
-    },
-    {L"Alles behalten", L"< Ungew.", L"< Selten", L"< Episch", L"< Legendär", L"< Mythisch", L"Alles verkaufen"},
-    L"Std. (%ls)",
-    L"VOM VERKAUF AUSGESCHLOSSEN",
-    L"Ausgerüstete, gesperrte und unverkäufliche Gegenstände, Questgegenstände, Schlüssel, Geld, ungelesene Papiere, Genehmigungen, Handelswaren und SellExcludeItemKeys.",
-    L"Verkauft: %u Stapel   |   Erlös: +%lld Silber   |   Preisfaktor: %.0f%%",
-    L"Jetzt verkaufen",
-    L"Regeln zurücksetzen",
-
-    L"Zeile anklicken, dann Taste oder Maustaste 3, 4 oder 5 drücken",
-    L"Bei ausgeschalteter Automatik kannst du per Tastendruck sammeln.",
-    {
-        L"Menü öffnen oder schließen",
-        L"Automatisches Sammeln umschalten",
-        L"Einmalig einsammeln",
-        L"Sammelradius wechseln",
-        L"Diagnoseprotokoll schreiben",
-        L"Jetzt verkaufen",
-    },
-    {
-        L"Diese Taste bleibt immer belegt",
-        L"Schaltet automatisches Sammeln ein oder aus",
-        L"Sammelt auch bei ausgeschalteter Automatik",
-        L"Wechselt zwischen 10, 20, 35, 50 und 100 m",
-        L"Protokolliert Objekte in der Nähe und das Inventar",
-        L"Verkauft einmalig nach den eingestellten Regeln",
-    },
-    L"Menü- und Tastentöne",
-    L"Spielt Töne beim Öffnen des Menüs und bei Tastenkürzeln",
-    L"Taste drücken …",
-    L"TASTE ODER MAUSTASTE 3, 4 ODER 5 DRÜCKEN",
-    L"Esc bricht ab. Entf oder Rücktaste hebt die Belegung auf. Die Menütaste bleibt belegt. Linke und rechte Maustaste sowie Strg, Umschalt und Alt allein werden ignoriert.",
-    L"AUTOMATISCH IN NAXAUTOLOOT.INI GESPEICHERT",
-    L"Die INI-Datei akzeptiert Tastennamen wie G, F8, Mouse4, Insert und None sowie hexadezimale Tastencodes.",
-    L"Tasten zurücksetzen",
-    L"Belegung löschen",
-
-    L"Schließen",
-};
-
-const UiStrings& ui_strings(UiLanguage lang) noexcept {
-    return (lang == UiLanguage::German) ? kUiStringsDe : kUiStringsEn;
-}
-
 constexpr float kRangePresets[5] = {10.0f, 25.0f, 50.0f, 100.0f, 200.0f};
 constexpr const wchar_t* kRangePresetLabels[5] = {L"10m", L"25m", L"50m", L"100m", L"200m"};
 
@@ -341,7 +94,7 @@ COLORREF sell_rule_color(uint8_t effective_rule) noexcept {
     }
 }
 
-const wchar_t* sell_rule_wide_short(uint8_t rule, const UiStrings& tr) noexcept {
+const std::wstring& sell_rule_wide_short(uint8_t rule, const UiStrings& tr) noexcept {
     if (rule <= kMaxSellBelowValue) {
         return tr.sell_rules[rule];
     }
@@ -726,11 +479,11 @@ uint32_t hotkey_field_val(const AutoLootConfig& cfg, int idx) noexcept {
     }
 }
 
-std::wstring format_label_with_hotkey(const wchar_t* base, uint32_t vk, UiLanguage lang) {
+std::wstring format_label_with_hotkey(const std::wstring& base, uint32_t vk, UiLanguage lang) {
     if (vk == 0u) {
-        return std::wstring(base);
+        return base;
     }
-    return std::wstring(base) + L" (" + hotkey_wide_name(vk, lang) + L")";
+    return base + L" (" + hotkey_wide_name(vk, lang) + L")";
 }
 
 void draw_fitted_button_text(HDC dc, HFONT primary_font, HFONT small_font, const std::wstring& text, const RECT& rc) {
@@ -1046,12 +799,23 @@ void OverlayMenu::position_near_game_window() {
     SetWindowPos(h, HWND_TOPMOST, 64, 64, kWinWidth, kWinHeight, SWP_NOACTIVATE);
 }
 
+void OverlayMenu::reload_language_catalog_on_ui_thread() {
+    std::wstring ini_copy;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ini_copy = ini_path_;
+    }
+    const std::wstring lang_dir = derive_language_dir_from_ini_path(ini_copy);
+    lang_catalog_.load_from_directory(lang_dir);
+}
+
 void OverlayMenu::set_visible_on_ui_thread(bool show) {
     HWND h = hwnd_.load(std::memory_order_acquire);
     if (!h) {
         return;
     }
     if (show) {
+        reload_language_catalog_on_ui_thread();
         HWND fg = GetForegroundWindow();
         if (fg && fg != h) {
             return_hwnd_ = fg;
@@ -1253,11 +1017,17 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (id == kIdBtnLang) {
-            const int mid_x = (l.btn_lang.left + l.btn_lang.right) / 2;
-            const UiLanguage clicked = (x < mid_x) ? UiLanguage::English : UiLanguage::German;
-            cfg_.ui_language = (cfg_.ui_language == clicked)
-                ? (cfg_.ui_language == UiLanguage::English ? UiLanguage::German : UiLanguage::English)
-                : clicked;
+            if (lang_catalog_.has_external_packs()) {
+                cfg_.ui_language_code = lang_catalog_.step_code(cfg_.ui_language_code, 1);
+                cfg_.ui_language = (cfg_.ui_language_code == "de") ? UiLanguage::German : UiLanguage::English;
+            } else {
+                const int mid_x = (l.btn_lang.left + l.btn_lang.right) / 2;
+                const UiLanguage clicked = (x < mid_x) ? UiLanguage::English : UiLanguage::German;
+                cfg_.ui_language = (cfg_.ui_language == clicked)
+                    ? (cfg_.ui_language == UiLanguage::English ? UiLanguage::German : UiLanguage::English)
+                    : clicked;
+                cfg_.ui_language_code = language_code(cfg_.ui_language);
+            }
             changed = true;
         } else if (id == kIdRangeMinus || id == kIdRangePlus) {
             cfg_.range_meters = std::clamp(cfg_.range_meters + (id == kIdRangePlus ? 5.0f : -5.0f), 1.0f, 200.0f);
@@ -1546,7 +1316,8 @@ void OverlayMenu::paint(HWND hwnd) {
     }
 
     const LayoutRects l = compute_layout();
-    const UiStrings& tr = ui_strings(cfg.ui_language);
+    const LanguagePack& lang_pack = lang_catalog_.resolve(cfg.ui_language_code);
+    const UiStrings& tr = lang_pack.strings;
     SetBkMode(mem_dc, TRANSPARENT);
 
     RECT full{0, 0, kWinWidth, kWinHeight};
@@ -1574,43 +1345,54 @@ void OverlayMenu::paint(HWND hwnd) {
     SelectObject(mem_dc, font_small_);
     SetTextColor(mem_dc, kColMuted);
     RECT sub_rc{kPadX, 31, l.btn_lang.left - 6, 47};
-    wchar_t sub_buf[96] = {};
     const std::wstring menu_key_lbl = hotkey_wide_name(cfg.hotkey_menu, cfg.ui_language);
-    std::swprintf(sub_buf, 96, tr.header_hint, menu_key_lbl.c_str());
-    DrawTextW(mem_dc, sub_buf, -1, &sub_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    const std::wstring sub_txt = format_ui_template(tr.header_hint, {{L"key", menu_key_lbl}});
+    DrawTextW(mem_dc, sub_txt.c_str(), -1, &sub_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-    // Segmented EN | DE language toggle pill
-    const bool is_de = (cfg.ui_language == UiLanguage::German);
-    draw_round_box(mem_dc, l.btn_lang, hover_id_ == kIdBtnLang ? kColCardHover : kColCard,
-        hover_id_ == kIdBtnLang ? kColAccentHover : kColBorder, 7);
-    const int lang_mid = (l.btn_lang.left + l.btn_lang.right) / 2;
-    RECT en_rc{l.btn_lang.left + 2, l.btn_lang.top + 2, lang_mid, l.btn_lang.bottom - 2};
-    RECT de_rc{lang_mid, l.btn_lang.top + 2, l.btn_lang.right - 2, l.btn_lang.bottom - 2};
-    draw_round_box(mem_dc, is_de ? de_rc : en_rc, kColAccent, kColAccentHover, 5);
-    SelectObject(mem_dc, font_small_);
-    SetTextColor(mem_dc, is_de ? kColMuted : kColText);
-    DrawTextW(mem_dc, L"EN", -1, &en_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-    SetTextColor(mem_dc, is_de ? kColText : kColMuted);
-    DrawTextW(mem_dc, L"DE", -1, &de_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    // Language selector pill: segmented EN | DE when only built-ins exist, compact cycling pill when extra packs exist.
+    if (!lang_catalog_.has_external_packs()) {
+        const bool is_de = (lang_pack.code == "de");
+        draw_round_box(mem_dc, l.btn_lang, hover_id_ == kIdBtnLang ? kColCardHover : kColCard,
+            hover_id_ == kIdBtnLang ? kColAccentHover : kColBorder, 7);
+        const int lang_mid = (l.btn_lang.left + l.btn_lang.right) / 2;
+        RECT en_rc{l.btn_lang.left + 2, l.btn_lang.top + 2, lang_mid, l.btn_lang.bottom - 2};
+        RECT de_rc{lang_mid, l.btn_lang.top + 2, l.btn_lang.right - 2, l.btn_lang.bottom - 2};
+        draw_round_box(mem_dc, is_de ? de_rc : en_rc, kColAccent, kColAccentHover, 5);
+        SelectObject(mem_dc, font_small_);
+        SetTextColor(mem_dc, is_de ? kColMuted : kColText);
+        DrawTextW(mem_dc, L"EN", -1, &en_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        SetTextColor(mem_dc, is_de ? kColText : kColMuted);
+        DrawTextW(mem_dc, L"DE", -1, &de_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    } else {
+        draw_round_box(mem_dc, l.btn_lang, hover_id_ == kIdBtnLang ? kColAccentHover : kColAccent,
+            hover_id_ == kIdBtnLang ? kColAccentHover : kColBorder, 7);
+        SelectObject(mem_dc, font_small_);
+        SetTextColor(mem_dc, kColText);
+        RECT badge_lbl_rc{l.btn_lang.left + 3, l.btn_lang.top, l.btn_lang.right - 3, l.btn_lang.bottom};
+        DrawTextW(mem_dc, lang_pack.badge.c_str(), -1, &badge_lbl_rc,
+            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
 
-    wchar_t inv_buf[64] = {};
+    std::wstring inv_txt;
     COLORREF inv_col = kColMuted;
     if (st.world_ready && st.inventory.valid) {
+        const std::wstring used_w = std::to_wstring(st.inventory.used_slots);
+        const std::wstring max_w = std::to_wstring(st.inventory.max_slots);
         if (st.inventory.is_full()) {
-            std::swprintf(inv_buf, 64, tr.bag_full_fmt, st.inventory.used_slots, st.inventory.max_slots);
+            inv_txt = format_ui_template(tr.bag_full_fmt, {{L"used", used_w}, {L"max", max_w}});
             inv_col = kColAccent;
         } else {
-            std::swprintf(inv_buf, 64, tr.bag_fmt, st.inventory.used_slots, st.inventory.max_slots);
+            inv_txt = format_ui_template(tr.bag_fmt, {{L"used", used_w}, {L"max", max_w}});
             inv_col = kColGreen;
         }
     } else {
-        std::swprintf(inv_buf, 64, L"%ls", tr.world_idle);
+        inv_txt = tr.world_idle;
     }
     RECT badge_rc{kWinWidth - kPadX - 122, 13, kWinWidth - kPadX, 39};
     draw_round_box(mem_dc, badge_rc, kColCard, inv_col, 8);
     SelectObject(mem_dc, font_section_);
     SetTextColor(mem_dc, inv_col);
-    DrawTextW(mem_dc, inv_buf, -1, &badge_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    DrawTextW(mem_dc, inv_txt.c_str(), -1, &badge_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
     // Tab bar
     SelectObject(mem_dc, font_section_);
@@ -1619,34 +1401,34 @@ void OverlayMenu::paint(HWND hwnd) {
         loot_tab_active ? kColAccent : (hover_id_ == kIdTabLoot ? kColCardHover : kColCard),
         loot_tab_active ? kColAccentHover : kColBorder, 6);
     SetTextColor(mem_dc, loot_tab_active ? kColText : kColMuted);
-    DrawTextW(mem_dc, cfg.enabled ? tr.tab_loot_on : tr.tab_loot_off, -1,
-        const_cast<RECT*>(&l.tab_loot), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    DrawTextW(mem_dc, (cfg.enabled ? tr.tab_loot_on : tr.tab_loot_off).c_str(), -1,
+        const_cast<RECT*>(&l.tab_loot), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
     const bool sell_tab_active = (active_tab_ == 1);
     draw_round_box(mem_dc, l.tab_sell,
         sell_tab_active ? kColAccent : (hover_id_ == kIdTabSell ? kColCardHover : kColCard),
         sell_tab_active ? kColAccentHover : kColBorder, 6);
     SetTextColor(mem_dc, sell_tab_active ? kColText : (cfg.auto_sell_enabled ? kColGold : kColMuted));
-    DrawTextW(mem_dc, cfg.auto_sell_enabled ? tr.tab_sell_on : tr.tab_sell_off, -1,
-        const_cast<RECT*>(&l.tab_sell), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    DrawTextW(mem_dc, (cfg.auto_sell_enabled ? tr.tab_sell_on : tr.tab_sell_off).c_str(), -1,
+        const_cast<RECT*>(&l.tab_sell), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
     const bool hk_tab_active = (active_tab_ == 2);
     draw_round_box(mem_dc, l.tab_hotkeys,
         hk_tab_active ? kColAccent : (hover_id_ == kIdTabHotkeys ? kColCardHover : kColCard),
         hk_tab_active ? kColAccentHover : kColBorder, 6);
     SetTextColor(mem_dc, hk_tab_active ? kColText : kColMuted);
-    DrawTextW(mem_dc, tr.tab_hotkeys, -1,
-        const_cast<RECT*>(&l.tab_hotkeys), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    DrawTextW(mem_dc, tr.tab_hotkeys.c_str(), -1,
+        const_cast<RECT*>(&l.tab_hotkeys), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
     if (active_tab_ == 0) {
         // --- AUTO-LOOT TAB ---
         const int y = kHeaderHeight + kTabBarHeight + 12;
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, focus_row_ == 0 ? kColAccent : kColMuted);
-        wchar_t range_lbl[64] = {};
-        std::swprintf(range_lbl, 64, tr.range_fmt, cfg.range_meters);
+        const std::wstring range_val = std::to_wstring(static_cast<long long>(std::llround(cfg.range_meters)));
+        const std::wstring range_lbl = format_ui_template(tr.range_fmt, {{L"range", range_val}});
         RECT rng_rc{kPadX, y, kWinWidth - kPadX - 80, y + 22};
-        DrawTextW(mem_dc, range_lbl, -1, &rng_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, range_lbl.c_str(), -1, &rng_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         draw_round_box(mem_dc, l.range_minus, hover_id_ == kIdRangeMinus ? kColCardHover : kColCard, kColBorder, 6);
         draw_round_box(mem_dc, l.range_plus, hover_id_ == kIdRangePlus ? kColCardHover : kColCard, kColBorder, 6);
@@ -1678,7 +1460,7 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, kColMuted);
         RECT type_hdr{kPadX, l.toggles[0].top - 18, kWinWidth - kPadX, l.toggles[0].top - 2};
-        DrawTextW(mem_dc, tr.sec_loot_types, -1, &type_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, tr.sec_loot_types.c_str(), -1, &type_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 
         struct ToggleRow {
             const wchar_t* label;
@@ -1688,18 +1470,18 @@ void OverlayMenu::paint(HWND hwnd) {
         const std::wstring toggle_lbl0 = format_label_with_hotkey(tr.toggle_labels[0], cfg.hotkey_toggle, cfg.ui_language);
         const ToggleRow rows[13] = {
             {toggle_lbl0.c_str(), cfg.enabled, false},
-            {tr.toggle_labels[1], cfg.loot_dead_bodies, false},
-            {tr.toggle_labels[2], cfg.loot_ground_items, false},
-            {tr.toggle_labels[3], cfg.loot_furniture, false},
-            {tr.toggle_labels[4], cfg.loot_herbs, false},
-            {tr.toggle_labels[5], cfg.loot_ores_and_wood, false},
-            {tr.toggle_labels[6], cfg.loot_gatherables, false},
-            {tr.toggle_labels[7], cfg.loot_critters, false},
-            {tr.toggle_labels[8], cfg.loot_birds, false},
-            {tr.toggle_labels[9], cfg.loot_fish, false},
-            {tr.toggle_labels[10], cfg.stop_when_inventory_full, false},
-            {tr.toggle_labels[11], cfg.loot_unmined_ore_veins, false},
-            {tr.toggle_labels[12], cfg.allow_stealing, true},
+            {tr.toggle_labels[1].c_str(), cfg.loot_dead_bodies, false},
+            {tr.toggle_labels[2].c_str(), cfg.loot_ground_items, false},
+            {tr.toggle_labels[3].c_str(), cfg.loot_furniture, false},
+            {tr.toggle_labels[4].c_str(), cfg.loot_herbs, false},
+            {tr.toggle_labels[5].c_str(), cfg.loot_ores_and_wood, false},
+            {tr.toggle_labels[6].c_str(), cfg.loot_gatherables, false},
+            {tr.toggle_labels[7].c_str(), cfg.loot_critters, false},
+            {tr.toggle_labels[8].c_str(), cfg.loot_birds, false},
+            {tr.toggle_labels[9].c_str(), cfg.loot_fish, false},
+            {tr.toggle_labels[10].c_str(), cfg.stop_when_inventory_full, false},
+            {tr.toggle_labels[11].c_str(), cfg.loot_unmined_ore_veins, false},
+            {tr.toggle_labels[12].c_str(), cfg.allow_stealing, true},
         };
 
         for (int i = 0; i < 13; ++i) {
@@ -1731,7 +1513,7 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, focus_row_ == 14 ? kColAccent : kColMuted);
         RECT rar_hdr{kPadX, l.rarities[0].top - 19, kWinWidth - kPadX, l.rarities[0].top - 3};
-        DrawTextW(mem_dc, tr.sec_min_rarity, -1, &rar_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, tr.sec_min_rarity.c_str(), -1, &rar_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 
         SelectObject(mem_dc, font_small_);
         for (int i = 0; i < 6; ++i) {
@@ -1741,12 +1523,12 @@ void OverlayMenu::paint(HWND hwnd) {
             draw_round_box(mem_dc, l.rarities[i], sel ? RGB(42, 46, 62) : (hov ? kColCardHover : kColCard),
                 sel ? rc_col : kColBorder, 6);
             SetTextColor(mem_dc, sel ? rc_col : kColMuted);
-            DrawTextW(mem_dc, tr.rarity_names[i], -1, const_cast<RECT*>(&l.rarities[i]), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(mem_dc, tr.rarity_names[i].c_str(), -1, const_cast<RECT*>(&l.rarities[i]), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
 
         RECT hint_rc{kPadX, l.rarities[5].bottom + 4, kWinWidth - kPadX, l.rarities[5].bottom + 19};
         SetTextColor(mem_dc, kColMuted);
-        DrawTextW(mem_dc, tr.rarity_hint, -1, &hint_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.rarity_hint.c_str(), -1, &hint_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         const std::wstring sweep_lbl = format_label_with_hotkey(tr.btn_sweep, cfg.hotkey_instant_sweep, cfg.ui_language);
         draw_round_box(mem_dc, l.btn_left, hover_id_ == kIdBtnSweep ? kColAccentHover : kColAccent, kColAccentHover, 6);
@@ -1766,11 +1548,11 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_body_);
         SetTextColor(mem_dc, cfg.auto_sell_enabled ? kColGold : kColText);
         RECT en_t{l.sell_enable_toggle.left + 12, l.sell_enable_toggle.top + 3, l.sell_enable_toggle.right - 64, l.sell_enable_toggle.top + 20};
-        DrawTextW(mem_dc, tr.sell_enable_title, -1, &en_t, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.sell_enable_title.c_str(), -1, &en_t, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(mem_dc, font_small_);
         SetTextColor(mem_dc, kColMuted);
         RECT en_s{l.sell_enable_toggle.left + 12, l.sell_enable_toggle.top + 19, l.sell_enable_toggle.right - 64, l.sell_enable_toggle.bottom - 2};
-        DrawTextW(mem_dc, st.auto_sell_supported ? tr.sell_enable_sub_ok : tr.sell_enable_sub_unavail,
+        DrawTextW(mem_dc, (st.auto_sell_supported ? tr.sell_enable_sub_ok : tr.sell_enable_sub_unavail).c_str(),
             -1, &en_s, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         RECT en_pill{l.sell_enable_toggle.right - 52, l.sell_enable_toggle.top + 8,
@@ -1791,11 +1573,11 @@ void OverlayMenu::paint(HWND hwnd) {
             bool warn_when_off;
         };
         const SellGuardRow guard_rows[4] = {
-            {l.sell_protect_tools_toggle, kIdToggleProtectTools, 1, tr.sell_protect_tools, cfg.protect_tools_and_utility, true},
-            {l.sell_protect_quest_toggle, kIdToggleProtectQuest, 2, tr.sell_protect_quest,
+            {l.sell_protect_tools_toggle, kIdToggleProtectTools, 1, tr.sell_protect_tools.c_str(), cfg.protect_tools_and_utility, true},
+            {l.sell_protect_quest_toggle, kIdToggleProtectQuest, 2, tr.sell_protect_quest.c_str(),
                 cfg.protect_active_quest_items && st.quest_guard_supported, true},
-            {l.sell_keep_best_equip_toggle, kIdToggleKeepBestEquip, 3, tr.sell_keep_best_equip, cfg.keep_best_equipment_per_type, true},
-            {l.sell_learned_papers_toggle, kIdToggleSellLearnedPapers, 4, tr.sell_learned_papers, cfg.sell_learned_papers, false},
+            {l.sell_keep_best_equip_toggle, kIdToggleKeepBestEquip, 3, tr.sell_keep_best_equip.c_str(), cfg.keep_best_equipment_per_type, true},
+            {l.sell_learned_papers_toggle, kIdToggleSellLearnedPapers, 4, tr.sell_learned_papers.c_str(), cfg.sell_learned_papers, false},
         };
         SelectObject(mem_dc, font_body_);
         for (const auto& gr : guard_rows) {
@@ -1820,7 +1602,7 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, kColMuted);
         RECT def_hdr{kPadX, l.sell_default_row.top - 16, kWinWidth - kPadX, l.sell_default_row.top - 2};
-        DrawTextW(mem_dc, tr.sec_default_sell, -1, &def_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.sec_default_sell.c_str(), -1, &def_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         const bool def_hov = (hover_id_ == kIdSellDefaultRow);
         draw_round_box(mem_dc, l.sell_default_row, def_hov ? kColCardHover : kColCard,
@@ -1828,7 +1610,7 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_body_);
         SetTextColor(mem_dc, kColText);
         RECT def_lbl{l.sell_default_row.left + 12, l.sell_default_row.top, l.sell_default_prev.left - 8, l.sell_default_row.bottom};
-        DrawTextW(mem_dc, tr.default_sell_label, -1, &def_lbl, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, tr.default_sell_label.c_str(), -1, &def_lbl, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         draw_round_box(mem_dc, l.sell_default_prev, hover_id_ == kIdSellDefaultPrev ? kColCardHover : kColBg, kColBorder, 5);
         draw_round_box(mem_dc, l.sell_default_next, hover_id_ == kIdSellDefaultNext ? kColCardHover : kColBg, kColBorder, 5);
@@ -1841,13 +1623,13 @@ void OverlayMenu::paint(HWND hwnd) {
         draw_round_box(mem_dc, def_val, RGB(32, 36, 48), def_col, 5);
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, def_col);
-        DrawTextW(mem_dc, sell_rule_wide_short(cfg.sell_default_below_rarity, tr), -1, &def_val, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, sell_rule_wide_short(cfg.sell_default_below_rarity, tr).c_str(), -1, &def_val, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         // Per-category override rows
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, kColMuted);
         RECT cat_hdr{kPadX, l.sell_cat_row[0].top - 16, kWinWidth - kPadX, l.sell_cat_row[0].top - 2};
-        DrawTextW(mem_dc, tr.sec_cat_overrides, -1, &cat_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.sec_cat_overrides.c_str(), -1, &cat_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         for (int i = 0; i < 5; ++i) {
             const uint8_t raw_rule = category_rule_val(cfg, i);
@@ -1862,12 +1644,12 @@ void OverlayMenu::paint(HWND hwnd) {
             SelectObject(mem_dc, font_body_);
             SetTextColor(mem_dc, kColText);
             RECT ct{l.sell_cat_row[i].left + 12, l.sell_cat_row[i].top + 1, l.sell_cat_prev[i].left - 6, l.sell_cat_row[i].top + 19};
-            DrawTextW(mem_dc, tr.cat_titles[i], -1, &ct, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            DrawTextW(mem_dc, tr.cat_titles[i].c_str(), -1, &ct, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             SelectObject(mem_dc, font_small_);
             SetTextColor(mem_dc, kColMuted);
             RECT cs{l.sell_cat_row[i].left + 12, l.sell_cat_row[i].top + 18, l.sell_cat_prev[i].left - 6, l.sell_cat_row[i].bottom - 1};
-            DrawTextW(mem_dc, tr.cat_subtitles[i], -1, &cs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            DrawTextW(mem_dc, tr.cat_subtitles[i].c_str(), -1, &cs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             draw_round_box(mem_dc, l.sell_cat_prev[i], hover_id_ == kIdSellCatPrevBase + i ? kColCardHover : kColBg, kColBorder, 5);
             draw_round_box(mem_dc, l.sell_cat_next[i], hover_id_ == kIdSellCatNextBase + i ? kColCardHover : kColBg, kColBorder, 5);
@@ -1880,15 +1662,13 @@ void OverlayMenu::paint(HWND hwnd) {
                         l.sell_cat_next[i].left - 4, l.sell_cat_row[i].bottom - 5};
             draw_round_box(mem_dc, val_rc, is_inherit ? kColBg : RGB(32, 36, 48), is_inherit ? kColBorder : rc_col, 5);
 
-            wchar_t val_buf[48] = {};
-            if (is_inherit) {
-                std::swprintf(val_buf, 48, tr.sell_def_fmt, sell_rule_wide_short(eff_rule, tr));
-            } else {
-                std::swprintf(val_buf, 48, L"%ls", sell_rule_wide_short(eff_rule, tr));
-            }
+            const std::wstring& eff_lbl = sell_rule_wide_short(eff_rule, tr);
+            const std::wstring val_txt = is_inherit
+                ? format_ui_template(tr.sell_def_fmt, {{L"rule", eff_lbl}})
+                : eff_lbl;
             SelectObject(mem_dc, font_small_);
             SetTextColor(mem_dc, is_inherit ? kColMuted : rc_col);
-            DrawTextW(mem_dc, val_buf, -1, &val_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            DrawTextW(mem_dc, val_txt.c_str(), -1, &val_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
 
         // Protected safety box
@@ -1896,21 +1676,23 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, kColGreen);
         RECT saf_t{l.sell_safety_box.left + 12, l.sell_safety_box.top + 6, l.sell_safety_box.right - 12, l.sell_safety_box.top + 22};
-        DrawTextW(mem_dc, tr.sec_protected, -1, &saf_t, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, tr.sec_protected.c_str(), -1, &saf_t, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         SelectObject(mem_dc, font_small_);
         SetTextColor(mem_dc, kColMuted);
         RECT saf_b{l.sell_safety_box.left + 12, l.sell_safety_box.top + 22, l.sell_safety_box.right - 12, l.sell_safety_box.bottom - 5};
-        DrawTextW(mem_dc, tr.protected_body, -1, &saf_b, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(mem_dc, tr.protected_body.c_str(), -1, &saf_b, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
 
         // Live session sold stats
         draw_round_box(mem_dc, l.sell_stats_box, kColCard, kColBorder, 6);
-        wchar_t stat_buf[128] = {};
         const double rep_pct = static_cast<double>(st.last_rep_rate) / 10000.0;
-        std::swprintf(stat_buf, 128, tr.stats_fmt,
-            st.session_sold_items, static_cast<long long>(st.session_sold_silver), rep_pct);
+        const std::wstring sold_w = std::to_wstring(st.session_sold_items);
+        const std::wstring silver_w = std::to_wstring(st.session_sold_silver);
+        const std::wstring rate_w = std::to_wstring(static_cast<long long>(std::llround(rep_pct)));
+        const std::wstring stat_txt = format_ui_template(
+            tr.stats_fmt, {{L"sold", sold_w}, {L"silver", silver_w}, {L"rate", rate_w}});
         SelectObject(mem_dc, font_small_);
         SetTextColor(mem_dc, st.session_sold_silver > 0 ? kColGold : kColMuted);
-        DrawTextW(mem_dc, stat_buf, -1, const_cast<RECT*>(&l.sell_stats_box), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, stat_txt.c_str(), -1, const_cast<RECT*>(&l.sell_stats_box), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         // Auto-Sell Footer
         const std::wstring sell_lbl = format_label_with_hotkey(tr.btn_sell_now, cfg.hotkey_sell_now, cfg.ui_language);
@@ -1927,11 +1709,11 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_body_);
         SetTextColor(mem_dc, kColText);
         RECT bt{l.hk_banner.left + 12, l.hk_banner.top + 4, l.hk_banner.right - 12, l.hk_banner.top + 23};
-        DrawTextW(mem_dc, tr.hk_banner_title, -1, &bt, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.hk_banner_title.c_str(), -1, &bt, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(mem_dc, font_small_);
         SetTextColor(mem_dc, kColGold);
         RECT bs{l.hk_banner.left + 12, l.hk_banner.top + 23, l.hk_banner.right - 12, l.hk_banner.bottom - 4};
-        DrawTextW(mem_dc, tr.hk_banner_sub, -1, &bs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.hk_banner_sub.c_str(), -1, &bs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         for (int i = 0; i < 6; ++i) {
             const bool is_cap = (capturing_hotkey_idx_ == i);
@@ -1945,12 +1727,12 @@ void OverlayMenu::paint(HWND hwnd) {
             SelectObject(mem_dc, font_body_);
             SetTextColor(mem_dc, is_cap ? kColGold : kColText);
             RECT rt{l.hk_rows[i].left + 12, l.hk_rows[i].top + 4, badge.left - 8, l.hk_rows[i].top + 23};
-            DrawTextW(mem_dc, tr.hk_titles[i], -1, &rt, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            DrawTextW(mem_dc, tr.hk_titles[i].c_str(), -1, &rt, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             SelectObject(mem_dc, font_small_);
             SetTextColor(mem_dc, kColMuted);
             RECT rs{l.hk_rows[i].left + 12, l.hk_rows[i].top + 24, badge.left - 8, l.hk_rows[i].bottom - 4};
-            DrawTextW(mem_dc, tr.hk_subtitles[i], -1, &rs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            DrawTextW(mem_dc, tr.hk_subtitles[i].c_str(), -1, &rs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             const uint32_t vk = hotkey_field_val(cfg, i);
             const COLORREF b_fill = is_cap ? RGB(48, 38, 22) : (vk != 0u ? RGB(32, 36, 48) : kColBg);
@@ -1961,7 +1743,7 @@ void OverlayMenu::paint(HWND hwnd) {
             const std::wstring key_lbl = is_cap
                 ? (live_mods != 0u
                     ? (nax::hk::format_modifier_prefix_w(live_mods) + L"...")
-                    : std::wstring(tr.hk_press_key))
+                    : tr.hk_press_key)
                 : hotkey_wide_name(vk, cfg.ui_language);
             draw_fitted_button_text(mem_dc, font_section_, font_small_, key_lbl, badge);
         }
@@ -1973,11 +1755,11 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_body_);
         SetTextColor(mem_dc, cfg.audio_feedback ? kColText : kColMuted);
         RECT at{l.hk_audio_toggle.left + 12, l.hk_audio_toggle.top + 3, l.hk_audio_toggle.right - 64, l.hk_audio_toggle.top + 20};
-        DrawTextW(mem_dc, tr.hk_audio_title, -1, &at, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.hk_audio_title.c_str(), -1, &at, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(mem_dc, font_small_);
         SetTextColor(mem_dc, kColMuted);
         RECT as{l.hk_audio_toggle.left + 12, l.hk_audio_toggle.top + 19, l.hk_audio_toggle.right - 64, l.hk_audio_toggle.bottom - 2};
-        DrawTextW(mem_dc, tr.hk_audio_sub, -1, &as, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(mem_dc, tr.hk_audio_sub.c_str(), -1, &as, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         RECT apill{l.hk_audio_toggle.right - 52, l.hk_audio_toggle.top + 8,
                    l.hk_audio_toggle.right - 10, l.hk_audio_toggle.bottom - 8};
         draw_round_box(mem_dc, apill, cfg.audio_feedback ? kColGreen : kColTrack,
@@ -1992,11 +1774,11 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_section_);
         SetTextColor(mem_dc, any_cap ? kColGold : kColGreen);
         RECT it{l.hk_info_box.left + 12, l.hk_info_box.top + 8, l.hk_info_box.right - 12, l.hk_info_box.top + 24};
-        DrawTextW(mem_dc, any_cap ? tr.hk_capture_title : tr.hk_idle_title, -1, &it, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawTextW(mem_dc, (any_cap ? tr.hk_capture_title : tr.hk_idle_title).c_str(), -1, &it, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         SelectObject(mem_dc, font_small_);
         SetTextColor(mem_dc, any_cap ? kColText : kColMuted);
         RECT ib{l.hk_info_box.left + 12, l.hk_info_box.top + 26, l.hk_info_box.right - 12, l.hk_info_box.bottom - 6};
-        DrawTextW(mem_dc, any_cap ? tr.hk_capture_body : tr.hk_idle_body, -1, &ib, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(mem_dc, (any_cap ? tr.hk_capture_body : tr.hk_idle_body).c_str(), -1, &ib, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
 
         // Hotkeys Footer
         draw_round_box(mem_dc, l.btn_left, hover_id_ == kIdBtnResetHotkeys ? kColCardHover : kColCard, kColBorder, 6);

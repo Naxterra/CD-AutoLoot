@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include "localization.h"
 #include "loot_engine.h"
 
 #include <windows.h>
@@ -74,6 +75,7 @@ private:
     void flush_pending_disk_save();
     void end_active_drag(bool flush_slider_save);
     void set_visible_on_ui_thread(bool show);
+    void reload_language_catalog_on_ui_thread();
     void position_near_game_window();
     bool is_current_position_on_screen() const noexcept;
 
@@ -98,6 +100,7 @@ private:
     FILETIME last_saved_mtime_{};
 
     // UI-thread-only interaction state
+    LanguageCatalog lang_catalog_{};
     int active_tab_ = 0; // 0 = Auto-Loot, 1 = Auto-Sell, 2 = Hotkeys
     int capturing_hotkey_idx_ = -1; // -1 = none, 0..5 = hotkey row being rebound
     bool dragging_slider_ = false;

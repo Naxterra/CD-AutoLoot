@@ -103,6 +103,9 @@ struct AutoLootConfig {
     uint32_t hotkey_sell_now = 0x7A;      // VK_F11
 
     UiLanguage ui_language = UiLanguage::English;
+    // Normalized lowercase language code ("en", "de", or external NaxAutoLoot_lang\<code>.ini stem such as "pt-br").
+    // Empty means inherit from ui_language during clamp_config.
+    std::string ui_language_code;
     bool audio_feedback = true;
     bool debug_logging = false;
 };

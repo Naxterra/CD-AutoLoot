@@ -1,6 +1,7 @@
 #include "config.h"
 
 #include "hotkey_chord.h"
+#include "localization.h"
 
 #include <windows.h>
 
@@ -43,16 +44,24 @@ bool parse_bool(const std::string& val, bool fallback) {
     return fallback;
 }
 
-UiLanguage parse_language(const std::string& val, UiLanguage fallback) {
+void parse_language_setting(const std::string& val, UiLanguage& in_out_lang, std::string& in_out_code) {
     const std::string low = to_lower(val);
     if (low == "en" || low == "en-us" || low == "en-gb" || low == "english" || low == "0") {
-        return UiLanguage::English;
+        in_out_lang = UiLanguage::English;
+        in_out_code = "en";
+        return;
     }
     if (low == "de" || low == "de-de" || low == "de-at" || low == "de-ch" ||
         low == "german" || low == "deutsch" || low == "1") {
-        return UiLanguage::German;
+        in_out_lang = UiLanguage::German;
+        in_out_code = "de";
+        return;
     }
-    return fallback;
+    const std::string custom = normalize_language_code(low);
+    if (!custom.empty()) {
+        in_out_lang = UiLanguage::English;
+        in_out_code = custom;
+    }
 }
 
 uint32_t parse_u32(const std::string& val, uint32_t fallback) {
@@ -575,6 +584,19 @@ void clamp_config(AutoLootConfig& cfg) noexcept {
     if (cfg.ui_language != UiLanguage::English && cfg.ui_language != UiLanguage::German) {
         cfg.ui_language = UiLanguage::English;
     }
+    const std::string norm_code = normalize_language_code(cfg.ui_language_code);
+    if (norm_code.empty()) {
+        cfg.ui_language_code = language_code(cfg.ui_language);
+    } else if (norm_code == "de") {
+        cfg.ui_language = UiLanguage::German;
+        cfg.ui_language_code = "de";
+    } else if (norm_code == "en") {
+        cfg.ui_language = UiLanguage::English;
+        cfg.ui_language_code = "en";
+    } else {
+        cfg.ui_language = UiLanguage::English;
+        cfg.ui_language_code = norm_code;
+    }
 }
 
 AutoLootConfig parse_config_text(std::string_view text) {
@@ -672,7 +694,7 @@ AutoLootConfig parse_config_text(std::string_view text) {
         else if (key == "hotkeycyclerange") cfg.hotkey_cycle_range = parse_hotkey(val, cfg.hotkey_cycle_range);
         else if (key == "hotkeydumpnearby") cfg.hotkey_dump_nearby = parse_hotkey(val, cfg.hotkey_dump_nearby);
         else if (key == "hotkeysellnow") cfg.hotkey_sell_now = parse_hotkey(val, cfg.hotkey_sell_now);
-        else if (key == "language") cfg.ui_language = parse_language(val, cfg.ui_language);
+        else if (key == "language") parse_language_setting(val, cfg.ui_language, cfg.ui_language_code);
         else if (key == "audiofeedback") cfg.audio_feedback = parse_bool(val, cfg.audio_feedback);
         else if (key == "debuglogging") cfg.debug_logging = parse_bool(val, cfg.debug_logging);
     }
@@ -719,8 +741,8 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "MaxLootsPerTick=" << clamped.max_loots_per_tick << "\n"
         << "; Engine world units per meter (0 = auto-detect from engine).\n"
         << "UnitsPerMeter=" << clamped.units_per_meter << "\n"
-        << "; In-game overlay menu language (en = English, de = Deutsch).\n"
-        << "Language=" << language_code(clamped.ui_language) << "\n"
+        << "; In-game overlay menu language (en = English, de = Deutsch, or any NaxAutoLoot_lang\\<code>.ini file such as pt-br).\n"
+        << "Language=" << clamped.ui_language_code << "\n"
         << "AudioFeedback=" << (clamped.audio_feedback ? 1 : 0) << "\n"
         << "DebugLogging=" << (clamped.debug_logging ? 1 : 0) << "\n\n"
         << "[Categories]\n"

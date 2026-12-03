@@ -92,6 +92,14 @@ foreach ($m in $selectedMods) {
             throw "Failed to generate default $ini."
         }
     }
+    if ($m -eq "autoloot" -and $exe) {
+        $langDir = Join-Path $distDir "NaxAutoLoot_lang"
+        New-Item -ItemType Directory -Force -Path $langDir | Out-Null
+        & (Join-Path $buildDir $exe) --write-lang-template (Join-Path $langDir "en.ini.template")
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to generate language template."
+        }
+    }
 }
 
 if (-not $SkipTests) {

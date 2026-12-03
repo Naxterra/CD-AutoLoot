@@ -1,5 +1,6 @@
 #include "aob_scanner.h"
 #include "config.h"
+#include "localization.h"
 #include "logger.h"
 #include "loot_engine.h"
 #include "ui_sound.h"
@@ -2101,6 +2102,126 @@ bool unmined_ore_veins_opt_in_whitelist_excludes_non_mine_nodes_and_round_trips(
     return true;
 }
 
+bool external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely(const char* current_test_name) {
+    const nax::LanguagePack en = nax::make_builtin_english_pack();
+
+    // 1. UTF-8 BOM, Portuguese accents, badge sanitization, empty-value fallback, and unknown-key tolerance.
+    const std::string pt_ini =
+        "\xEF\xBB\xBF"
+        "; Portuguese (Brazil) translation\n"
+        "[Meta]\n"
+        "Name=Portugu\xC3\xAAs (Brasil)\n"
+        "Badge=pt-br-extra\n"
+        "[Header]\n"
+        "HeaderHint=Arrastar | {key}/Esc: fechar | %s%n\n"
+        "BagFmt=BOLSA {max}/{used}\n"
+        "[AutoLoot]\n"
+        "ToggleEnabled=Saque Autom\xC3\xA1tico\n"
+        "ToggleDeadBodies=\n"
+        "UnknownFutureKey=IgnoredValue\n"
+        "[Footer]\n"
+        "BtnClose=Fechar\n";
+
+    const nax::LanguagePack pt = nax::parse_language_pack_text("pt-BR", pt_ini, en);
+    CHECK(pt.code == "pt-br");
+    CHECK(!pt.builtin);
+    CHECK(pt.badge == L"PT-BR"); // Clamped to 5 uppercase chars.
+    CHECK(pt.name == L"Portugu\u00EAs (Brasil)");
+    CHECK(pt.strings.toggle_labels[0] == L"Saque Autom\u00E1tico");
+    CHECK(pt.strings.toggle_labels[1] == en.strings.toggle_labels[1]); // Empty value keeps English fallback.
+    CHECK(pt.strings.btn_sweep == en.strings.btn_sweep); // Missing key keeps English fallback.
+    CHECK(pt.strings.btn_close == L"Fechar");
+
+    // 2. Named placeholder formatter handles reordered placeholders and literal printf characters safely.
+    const std::wstring hint = nax::format_ui_template(pt.strings.header_hint, {{L"key", L"Insert"}});
+    CHECK(hint == L"Arrastar | Insert/Esc: fechar | %s%n");
+    const std::wstring bag = nax::format_ui_template(pt.strings.bag_fmt, {{L"used", L"12"}, {L"max", L"64"}});
+    CHECK(bag == L"BOLSA 64/12");
+
+    // 3. Generated English template round-trips every single English string cleanly.
+    const std::string tmpl = nax::build_language_template_ini();
+    CHECK(tmpl.find("NaxAutoLoot_lang") != std::string::npos);
+    CHECK(tmpl.find("ToggleEnabled=Auto-Loot Enabled\n") != std::string::npos);
+    CHECK(tmpl.find("BtnClose=Close\n") != std::string::npos);
+    const nax::LanguagePack de_base = nax::make_builtin_german_pack();
+    const nax::LanguagePack roundtripped = nax::parse_language_pack_text("en", tmpl, de_base);
+    CHECK(roundtripped.strings.header_hint == en.strings.header_hint);
+    CHECK(roundtripped.strings.toggle_labels[0] == en.strings.toggle_labels[0]);
+    CHECK(roundtripped.strings.stats_fmt == en.strings.stats_fmt);
+    CHECK(roundtripped.strings.btn_close == en.strings.btn_close);
+
+    // 4. Config preserves valid custom language codes and rejects path-traversal strings.
+    const auto cfg_pt = nax::parse_config_text("[General]\nLanguage=pt-BR\n");
+    CHECK(cfg_pt.ui_language == nax::UiLanguage::English);
+    CHECK(cfg_pt.ui_language_code == "pt-br");
+    const std::string pt_serialized = nax::build_default_config_ini(cfg_pt);
+    CHECK(pt_serialized.find("Language=pt-br\n") != std::string::npos);
+    CHECK(nax::parse_config_text(pt_serialized).ui_language_code == "pt-br");
+
+    const auto cfg_bad = nax::parse_config_text("[General]\nLanguage=../../Windows/System32\n");
+    CHECK(cfg_bad.ui_language_code == "en");
+    CHECK(cfg_bad.ui_language == nax::UiLanguage::English);
+    return true;
+}
+
+bool language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files(const char* current_test_name) {
+    wchar_t temp_root[MAX_PATH] = {};
+    const DWORD n = GetTempPathW(MAX_PATH, temp_root);
+    CHECK(n > 0 && n < MAX_PATH);
+
+    const std::wstring test_dir =
+        std::wstring(temp_root) + L"NaxAutoLoot_lang_test_" + std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(test_dir.c_str(), nullptr);
+
+    const std::wstring pt_path = test_dir + L"\\pt-BR.ini";
+    const std::wstring es_path = test_dir + L"\\es.ini";
+    const std::wstring tmpl_path = test_dir + L"\\en.ini.template";
+    const std::wstring bad_path = test_dir + L"\\bad.extra.ini";
+    const std::wstring sub_dir = test_dir + L"\\subdir.ini";
+    CreateDirectoryW(sub_dir.c_str(), nullptr);
+
+    auto write_file = [](const std::wstring& p, const std::string& data) {
+        std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+        ofs.write(data.data(), static_cast<std::streamsize>(data.size()));
+    };
+    write_file(pt_path, "[Meta]\nName=Portugu\xC3\xAAs\nBadge=PT\n[Footer]\nBtnClose=Fechar\n");
+    write_file(es_path, "[Meta]\nName=Espa\xC3\xB1ol\n[Footer]\nBtnClose=Cerrar\n");
+    write_file(tmpl_path, "[Footer]\nBtnClose=TemplateShouldBeIgnored\n");
+    write_file(bad_path, "[Footer]\nBtnClose=BadNameShouldBeIgnored\n");
+
+    nax::LanguageCatalog catalog;
+    CHECK(!catalog.has_external_packs());
+    CHECK(catalog.packs().size() == 2u);
+
+    catalog.load_from_directory(test_dir);
+    CHECK(catalog.has_external_packs());
+    CHECK(catalog.packs().size() == 4u);
+    CHECK(catalog.packs()[0].code == "en");
+    CHECK(catalog.packs()[1].code == "de");
+    CHECK(catalog.packs()[2].code == "es");
+    CHECK(catalog.packs()[3].code == "pt-br");
+    CHECK(catalog.packs()[3].badge == L"PT");
+    CHECK(catalog.resolve("PT-BR").strings.btn_close == L"Fechar");
+    CHECK(catalog.resolve("es").strings.btn_close == L"Cerrar");
+    CHECK(catalog.resolve("missing").code == "en");
+
+    CHECK(catalog.step_code("en", 1) == "de");
+    CHECK(catalog.step_code("de", 1) == "es");
+    CHECK(catalog.step_code("es", 1) == "pt-br");
+    CHECK(catalog.step_code("pt-br", 1) == "en");
+
+    CHECK(nax::derive_language_dir_from_ini_path(L"E:\\Game\\bin64\\NaxAutoLoot.ini") ==
+          L"E:\\Game\\bin64\\NaxAutoLoot_lang");
+
+    DeleteFileW(pt_path.c_str());
+    DeleteFileW(es_path.c_str());
+    DeleteFileW(tmpl_path.c_str());
+    DeleteFileW(bad_path.c_str());
+    RemoveDirectoryW(sub_dir.c_str());
+    RemoveDirectoryW(test_dir.c_str());
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2111,6 +2232,16 @@ int main(int argc, char** argv) {
             return 1;
         }
         const std::string text = nax::build_default_config_ini(nax::AutoLootConfig{});
+        ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
+        return ofs.good() ? 0 : 1;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--write-lang-template") == 0) {
+        std::ofstream ofs(argv[2], std::ios::binary | std::ios::trunc);
+        if (!ofs.is_open()) {
+            std::fprintf(stderr, "Failed to open output language template path: %s\n", argv[2]);
+            return 1;
+        }
+        const std::string text = nax::build_language_template_ini();
         ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
         return ofs.good() ? 0 : 1;
     }
@@ -2157,6 +2288,8 @@ int main(int argc, char** argv) {
     run_test("new_loot_subcategories_and_socket_sell_protection_work_and_fail_safe", new_loot_subcategories_and_socket_sell_protection_work_and_fail_safe);
     run_test("sell_learned_papers_only_sells_verified_learned_non_quest_readables", sell_learned_papers_only_sells_verified_learned_non_quest_readables);
     run_test("unmined_ore_veins_opt_in_whitelist_excludes_non_mine_nodes_and_round_trips", unmined_ore_veins_opt_in_whitelist_excludes_non_mine_nodes_and_round_trips);
+    run_test("external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely", external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely);
+    run_test("language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files", language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

@@ -31,6 +31,7 @@ target_link_options(winmm PRIVATE $<$<CONFIG:Release>:/DEBUG:NONE /OPT:REF /OPT:
 add_library(nax_autoloot_core STATIC
     src/autoloot/aob_scanner.cpp
     src/autoloot/config.cpp
+    src/autoloot/localization.cpp
     src/autoloot/logger.cpp
     src/autoloot/loot_engine.cpp
     src/autoloot/ui_sound.cpp
