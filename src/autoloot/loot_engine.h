@@ -295,6 +295,21 @@ void mark_best_equipment_per_type_protected(
     const std::unordered_map<uint8_t, uint8_t>& equipped_best_rarity_by_type) noexcept;
 bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg) noexcept;
 
+bool is_within_proximity_quest_area(
+    float player_x, float player_y, float player_z,
+    float anchor_x, float anchor_y, float anchor_z, float anchor_radius_m,
+    float min_radius_m = 50.0f, float max_radius_m = 150.0f) noexcept;
+
+struct ProximityQuestAnchor {
+    uint32_t mission_key = 0;
+    uint32_t parent_key = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float radius_m = 0.0f;
+    std::vector<uint16_t> required_items;
+};
+
 // Pure active-quest ConditionInfoManager / DropSetInfoManager / equipped-gimmick helpers
 // verified across all 9,315 ConditionInfoManager and 17,192 DropSetInfoManager entries in CrimsonDesert.exe.
 enum class ConditionNodeKind : uint8_t {

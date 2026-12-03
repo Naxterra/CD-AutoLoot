@@ -505,6 +505,15 @@ def run_all(exe_path: str) -> int:
         assert code[fn_off + 0x41 : fn_off + 0x44] == bytes([0x4C, 0x8B, 0x0D])
         assert_writable(rip_rel(code, cva, fn_off + 0x41, 3, 7), "g_tribe_info_mgr")
 
+        # AOB #18: StageInfoManager (0x73F3E88) for proximity untaken-quest world coordinates.
+        ost = find_unique(
+            code,
+            cva,
+            "C4 00 00 00 41 8B 56 50 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F",
+        )
+        assert code[ost + 8 : ost + 11] == bytes([0x48, 0x8B, 0x0D])
+        assert_writable(rip_rel(code, cva, ost + 8, 3, 7), "g_stage_info_mgr")
+
         # Verify all 8 exact MSVC RTTI TypeDescriptor names exist in the executable image.
         with open(exe_path, "rb") as fh:
             full_exe = fh.read()

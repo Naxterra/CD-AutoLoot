@@ -81,6 +81,9 @@ struct ResolvedSymbols {
     uintptr_t fn_embed_item_add_entry = 0;
     uintptr_t fn_server_inv_exchange = 0;
 
+    // StageInfoManager (0x73F3E88) for resolving world coordinates of nearby untaken quests
+    void** g_stage_info_mgr = nullptr;
+
     bool can_scan_world() const noexcept {
         return g_game_client != nullptr && g_client_net != nullptr;
     }
@@ -281,7 +284,9 @@ private:
     bool build_mission_index_cache_once();
     bool collect_condition_item_keys(const uint8_t* cond_arr, uint32_t cond_count, uint16_t cond_idx,
         uint32_t item_count, std::unordered_set<uint16_t>& out_keys);
-    bool collect_active_quest_item_keys(const void* self_player_actor, std::unordered_set<uint16_t>& out_keys);
+    bool collect_active_quest_item_keys(const void* self_player_actor,
+        float player_x, float player_y, float player_z,
+        std::unordered_set<uint16_t>& out_keys);
     void collect_equipped_best_rarity(const void* self_player_actor, uint32_t self_actor_key,
         std::unordered_map<uint8_t, uint8_t>& out_best_rarity_by_type);
     void drain_server_feedback(LootScheduler& scheduler, uint64_t now_ms, SweepSummary& summary);
@@ -318,6 +323,7 @@ private:
     std::unordered_map<uintptr_t, ConditionNodeKind> cond_vtable_kind_cache_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> craft_mats_by_result_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> refine_mats_by_target_;
+    std::vector<ProximityQuestAnchor> proximity_quest_anchors_;
     std::vector<uint16_t> last_logged_quest_guard_keys_;
     // Dedupes server-side error diagnostics to one log line per unique (kind, gimmick_key, error_code).
     std::unordered_set<uint64_t> logged_server_errors_;

@@ -2222,6 +2222,29 @@ bool language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files(con
     return true;
 }
 
+bool proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside(const char* current_test_name) {
+    // 1. Inside minimum 50m floor around a small-radius (10m) quest anchor -> protected.
+    CHECK(nax::is_within_proximity_quest_area(1030.0f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 10.0f));
+    CHECK(nax::is_within_proximity_quest_area(1049.9f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 0.0f));
+    // Stepping outside 50m without accepting the quest -> protection drops immediately.
+    CHECK(!nax::is_within_proximity_quest_area(1055.0f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 10.0f));
+
+    // 2. Medium quest radius (90m) is respected up to 90m and drops beyond it.
+    CHECK(nax::is_within_proximity_quest_area(1085.0f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 90.0f));
+    CHECK(!nax::is_within_proximity_quest_area(1095.0f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 90.0f));
+
+    // 3. Huge region-wide trigger volumes (e.g. 1000m) are clamped to 150m so they never act as a global lock.
+    CHECK(nax::is_within_proximity_quest_area(1145.0f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 1000.0f));
+    CHECK(!nax::is_within_proximity_quest_area(1160.0f, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 1000.0f));
+
+    // 4. Zeroed or non-finite coordinates fail safe (never match).
+    CHECK(!nax::is_within_proximity_quest_area(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 50.0f));
+    CHECK(!nax::is_within_proximity_quest_area(1000.0f, 50.0f, 2000.0f, 0.0f, 0.0f, 0.0f, 50.0f));
+    const float qnan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!nax::is_within_proximity_quest_area(qnan, 50.0f, 2000.0f, 1000.0f, 50.0f, 2000.0f, 50.0f));
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2290,6 +2313,7 @@ int main(int argc, char** argv) {
     run_test("unmined_ore_veins_opt_in_whitelist_excludes_non_mine_nodes_and_round_trips", unmined_ore_veins_opt_in_whitelist_excludes_non_mine_nodes_and_round_trips);
     run_test("external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely", external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely);
     run_test("language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files", language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files);
+    run_test("proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside", proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

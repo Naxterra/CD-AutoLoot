@@ -546,6 +546,26 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     return item.item_rarity < threshold;
 }
 
+bool is_within_proximity_quest_area(
+    float player_x, float player_y, float player_z,
+    float anchor_x, float anchor_y, float anchor_z, float anchor_radius_m,
+    float min_radius_m, float max_radius_m) noexcept {
+    if (!std::isfinite(player_x) || !std::isfinite(player_y) || !std::isfinite(player_z) ||
+        !std::isfinite(anchor_x) || !std::isfinite(anchor_y) || !std::isfinite(anchor_z)) {
+        return false;
+    }
+    if ((std::fabs(player_x) < 0.01f && std::fabs(player_y) < 0.01f && std::fabs(player_z) < 0.01f) ||
+        (std::fabs(anchor_x) < 0.01f && std::fabs(anchor_y) < 0.01f && std::fabs(anchor_z) < 0.01f)) {
+        return false;
+    }
+    const float raw_r = (std::isfinite(anchor_radius_m) && anchor_radius_m > 0.0f) ? anchor_radius_m : min_radius_m;
+    const float eff_r = std::clamp(std::max(raw_r, min_radius_m), min_radius_m, max_radius_m);
+    const float dx = player_x - anchor_x;
+    const float dy = player_y - anchor_y;
+    const float dz = player_z - anchor_z;
+    return (dx * dx + dy * dy + dz * dz) <= (eff_r * eff_r);
+}
+
 ConditionNodeKind classify_condition_rtti_name(const char* rtti_name) noexcept {
     if (!rtti_name || rtti_name[0] == '\0') {
         return ConditionNodeKind::Unknown;

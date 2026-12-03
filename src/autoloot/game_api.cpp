@@ -166,6 +166,9 @@ struct RawWorldSnapshot {
     uint32_t self_actor_key = 0;
     uint32_t self_user_key = 0;
     uint32_t self_session_id = 0;
+    float self_x = 0.0f;
+    float self_y = 0.0f;
+    float self_z = 0.0f;
     float engine_default_radius = 0.0f;
     uint8_t ui_phase = kUiPhaseNormalGameplay;
     InventoryCapacity inventory{};
@@ -725,6 +728,82 @@ bool seh_read_mission_entry_key(const MissionMgrView& view, uint32_t idx, uint32
     }
 }
 
+struct RawMissionCoordData {
+    uint16_t parent_mission_idx = 0xFFFFu;
+    float direct_x = 0.0f;
+    float direct_y = 0.0f;
+    float direct_z = 0.0f;
+    float direct_radius = 0.0f;
+    uint32_t stage_d8_idxs[8] = {};
+    uint32_t stage_d8_count = 0;
+    uint32_t stage_40_idxs[8] = {};
+    uint32_t stage_40_count = 0;
+};
+
+bool seh_read_mission_coords_and_stages(const MissionMgrView& view, uint32_t idx,
+    RawMissionCoordData& out) noexcept {
+    out = RawMissionCoordData{};
+    if (!view.arr || idx >= view.count) return false;
+    __try {
+        const uint8_t* e = view.arr + static_cast<size_t>(idx) * 0x30u;
+        const auto* ip = *reinterpret_cast<const uint8_t* const*>(e + 0x20);
+        if (!ip) return false;
+        out.parent_mission_idx = *reinterpret_cast<const uint16_t*>(ip + 0x1A);
+        out.direct_x = *reinterpret_cast<const float*>(ip + 0xFC);
+        out.direct_y = *reinterpret_cast<const float*>(ip + 0x100);
+        out.direct_z = *reinterpret_cast<const float*>(ip + 0x104);
+        out.direct_radius = *reinterpret_cast<const float*>(ip + 0x108);
+
+        const auto* d8_arr = *reinterpret_cast<const uint32_t* const*>(ip + 0xD8);
+        const uint32_t d8_cnt = *reinterpret_cast<const uint32_t*>(ip + 0xE0);
+        if (d8_arr && d8_cnt > 0 && d8_cnt <= 128u) {
+            const uint32_t n = (d8_cnt < 8u) ? d8_cnt : 8u;
+            for (uint32_t i = 0; i < n; ++i) {
+                out.stage_d8_idxs[i] = d8_arr[i];
+            }
+            out.stage_d8_count = n;
+        }
+        const auto* s40_arr = *reinterpret_cast<const uint8_t* const*>(ip + 0x40);
+        const uint32_t s40_cnt = *reinterpret_cast<const uint32_t*>(ip + 0x48);
+        if (s40_arr && s40_cnt > 0 && s40_cnt <= 128u) {
+            const uint32_t n = (s40_cnt < 8u) ? s40_cnt : 8u;
+            for (uint32_t i = 0; i < n; ++i) {
+                out.stage_40_idxs[i] = *reinterpret_cast<const uint32_t*>(s40_arr + static_cast<size_t>(i) * 0x18u);
+            }
+            out.stage_40_count = n;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out = RawMissionCoordData{};
+        return false;
+    }
+}
+
+bool seh_read_stage_coords(const MissionMgrView& stages, uint32_t stage_idx,
+    float& out_x, float& out_y, float& out_z) noexcept {
+    out_x = out_y = out_z = 0.0f;
+    if (!stages.arr || stage_idx >= stages.count) return false;
+    __try {
+        const uint8_t* e = stages.arr + static_cast<size_t>(stage_idx) * 0x30u;
+        const auto* sip = *reinterpret_cast<const uint8_t* const*>(e + 0x20);
+        if (!sip) return false;
+        out_x = *reinterpret_cast<const float*>(sip + 0x40);
+        out_y = *reinterpret_cast<const float*>(sip + 0x44);
+        out_z = *reinterpret_cast<const float*>(sip + 0x48);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_x = out_y = out_z = 0.0f;
+        return false;
+    }
+}
+
+bool is_world_coord_nonzero(float x, float y, float z) noexcept {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+        return false;
+    }
+    return std::fabs(x) > 0.01f || std::fabs(y) > 0.01f || std::fabs(z) > 0.01f;
+}
+
 bool seh_read_mission_subs(const MissionMgrView& view, uint32_t idx,
     uint16_t* out_subs, uint32_t max_subs, uint32_t& out_sub_count) noexcept {
     out_sub_count = 0;
@@ -1235,6 +1314,17 @@ bool seh_capture_world_snapshot(const ResolvedSymbols& syms, RawWorldSnapshot& o
         out.self_actor_key = self_key;
         out.self_user_key = user_key;
         out.self_session_id = self_session;
+        float px = *reinterpret_cast<const float*>(self_transform + 0x29C);
+        float py = *reinterpret_cast<const float*>(self_transform + 0x2A0);
+        float pz = *reinterpret_cast<const float*>(self_transform + 0x2A4);
+        if (!is_world_coord_nonzero(px, py, pz)) {
+            px = *reinterpret_cast<const float*>(self_transform + 0x1BC);
+            py = *reinterpret_cast<const float*>(self_transform + 0x1C0);
+            pz = *reinterpret_cast<const float*>(self_transform + 0x1C4);
+        }
+        out.self_x = px;
+        out.self_y = py;
+        out.self_z = pz;
         out.prox_entries_base = entries;
         out.prox_count = count;
         // Verified at 0xB488B0 / 0xB4DF8A / 0xC542A8: game_client + 0x78 -> +0x32 holds active eUIPhase
@@ -3750,6 +3840,25 @@ bool GameBridge::initialize(uintptr_t module_base) {
         Logger::instance().warn("TribeInfoManager AOB did not resolve; critter catching will fail closed when LootBirds=0.");
     }
 
+    // 18. StageInfoManager (0x73F3E88) for resolving world coordinates of nearby untaken quests
+    // when MissionStaticInfo +0xFC direct coordinates are zero.
+    const auto pat_stage_mgr = parse_aob(
+        "C4 00 00 00 41 8B 56 50 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F");
+    if (find_aob_unique_readable(code.data, code.size, pat_stage_mgr, off)) {
+        static constexpr uint8_t op_mov_rcx_stage[3] = {0x48, 0x8B, 0x0D};
+        uintptr_t mgr_va = 0;
+        if (off + 15 <= code.size &&
+            seh_resolve_rip_checked(code.data + off + 8, code.base_va + off + 8, op_mov_rcx_stage, sizeof(op_mov_rcx_stage), 3, 7, mgr_va) &&
+            is_in_module(mgr_va, module_base, syms_.image_size)) {
+            syms_.g_stage_info_mgr = reinterpret_cast<void**>(mgr_va);
+            Logger::instance().info("Resolved StageInfoManager RVA=0x%llX",
+                static_cast<unsigned long long>(mgr_va - module_base));
+        }
+    }
+    if (!syms_.g_stage_info_mgr) {
+        Logger::instance().warn("StageInfoManager AOB did not resolve; nearby untaken quest guard will use direct MissionStaticInfo coordinates only.");
+    }
+
     g_server_syms = syms_;
     g_general_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_server_shutdown.store(false, std::memory_order_release);
@@ -3977,6 +4086,143 @@ bool GameBridge::build_mission_index_cache_once() {
             refine_mats_by_target_);
     }
 
+    // Build one-time proximity anchor cache for untaken quests: each entry binds a mission's required items
+    // (including crafting/cooking/refining ingredients) to its verified world coordinate (MissionStaticInfo +0xFC,
+    // falling back to StageInfo +0x40 or its parent mission's coordinate). At runtime, only uncompleted untaken
+    // quests within [50m, 150m] of the player's live world position protect their items.
+    MissionMgrView stages{};
+    const bool have_stages =
+        syms_.g_stage_info_mgr != nullptr && seh_get_mission_mgr_view(syms_.g_stage_info_mgr, stages);
+
+    struct ResolvedCoord {
+        bool valid = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float radius_m = 0.0f;
+        uint16_t parent_idx = 0xFFFFu;
+    };
+    std::vector<uint32_t> mission_keys_by_idx(view.count, 0u);
+    std::vector<uint32_t> parent_key_by_idx(view.count, 0u);
+    std::vector<ResolvedCoord> coords_by_idx(view.count);
+    for (uint32_t i = 0; i < view.count; ++i) {
+        uint32_t mk = 0;
+        if (!seh_read_mission_entry_key(view, i, mk) || mk == 0u) {
+            continue;
+        }
+        mission_keys_by_idx[i] = mk;
+        uint16_t subs[64] = {};
+        uint32_t sub_cnt = 0;
+        if (seh_read_mission_subs(view, i, subs, 64u, sub_cnt)) {
+            for (uint32_t s = 0; s < sub_cnt; ++s) {
+                if (subs[s] < view.count && parent_key_by_idx[subs[s]] == 0u) {
+                    parent_key_by_idx[subs[s]] = mk;
+                }
+            }
+        }
+        RawMissionCoordData mc{};
+        if (!seh_read_mission_coords_and_stages(view, i, mc)) {
+            continue;
+        }
+        ResolvedCoord rc{};
+        rc.parent_idx = mc.parent_mission_idx;
+        if (is_world_coord_nonzero(mc.direct_x, mc.direct_y, mc.direct_z)) {
+            rc.valid = true;
+            rc.x = mc.direct_x;
+            rc.y = mc.direct_y;
+            rc.z = mc.direct_z;
+            rc.radius_m = (std::isfinite(mc.direct_radius) && mc.direct_radius > 0.0f) ? mc.direct_radius : 50.0f;
+        } else if (have_stages) {
+            for (uint32_t k = 0; k < mc.stage_d8_count && !rc.valid; ++k) {
+                float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                if (seh_read_stage_coords(stages, mc.stage_d8_idxs[k], sx, sy, sz) &&
+                    is_world_coord_nonzero(sx, sy, sz)) {
+                    rc.valid = true;
+                    rc.x = sx;
+                    rc.y = sy;
+                    rc.z = sz;
+                    rc.radius_m = 50.0f;
+                }
+            }
+            for (uint32_t k = 0; k < mc.stage_40_count && !rc.valid; ++k) {
+                float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                if (seh_read_stage_coords(stages, mc.stage_40_idxs[k], sx, sy, sz) &&
+                    is_world_coord_nonzero(sx, sy, sz)) {
+                    rc.valid = true;
+                    rc.x = sx;
+                    rc.y = sy;
+                    rc.z = sz;
+                    rc.radius_m = 50.0f;
+                }
+            }
+        }
+        coords_by_idx[i] = rc;
+    }
+
+    proximity_quest_anchors_.clear();
+    for (uint32_t i = 0; i < view.count; ++i) {
+        const uint32_t mk = mission_keys_by_idx[i];
+        if (mk == 0u) {
+            continue;
+        }
+        ResolvedCoord rc = coords_by_idx[i];
+        if (!rc.valid && rc.parent_idx < view.count && coords_by_idx[rc.parent_idx].valid) {
+            rc = coords_by_idx[rc.parent_idx];
+        }
+        if (!rc.valid) {
+            continue;
+        }
+        std::unordered_set<uint16_t> req_set;
+        uint16_t reqs[16] = {};
+        uint32_t req_cnt = 0;
+        if (!seh_read_mission_reqs(view, i, reqs, 16u, req_cnt)) {
+            return false;
+        }
+        for (uint32_t r = 0; r < req_cnt; ++r) {
+            req_set.insert(reqs[r]);
+        }
+        RawMissionCondRef cond_refs[192] = {};
+        uint32_t cond_cnt = 0;
+        if (!seh_read_mission_cond_indices(view, i, cond_refs, 192u, cond_cnt)) {
+            return false;
+        }
+        for (uint32_t c = 0; c < cond_cnt; ++c) {
+            std::unordered_set<uint16_t> cond_items;
+            if (!collect_condition_item_keys(conds.arr, conds.count, cond_refs[c].cond_idx,
+                    cached_item_static_count_, cond_items)) {
+                return false;
+            }
+            for (uint16_t item_idx : cond_items) {
+                req_set.insert(item_idx);
+                if (cond_refs[c].event_type == kMissionEventCraftResult) {
+                    const auto mit = craft_mats_by_result_.find(item_idx);
+                    if (mit != craft_mats_by_result_.end()) {
+                        req_set.insert(mit->second.begin(), mit->second.end());
+                    }
+                } else if (cond_refs[c].event_type == kMissionEventRefineItem) {
+                    const auto mit = refine_mats_by_target_.find(item_idx);
+                    if (mit != refine_mats_by_target_.end()) {
+                        req_set.insert(mit->second.begin(), mit->second.end());
+                    }
+                }
+            }
+        }
+        if (!req_set.empty()) {
+            ProximityQuestAnchor anchor{};
+            anchor.mission_key = mk;
+            anchor.parent_key = parent_key_by_idx[i];
+            if (anchor.parent_key == 0u && coords_by_idx[i].parent_idx < view.count) {
+                anchor.parent_key = mission_keys_by_idx[coords_by_idx[i].parent_idx];
+            }
+            anchor.x = rc.x;
+            anchor.y = rc.y;
+            anchor.z = rc.z;
+            anchor.radius_m = rc.radius_m;
+            anchor.required_items.assign(req_set.begin(), req_set.end());
+            proximity_quest_anchors_.push_back(std::move(anchor));
+        }
+    }
+
     mission_cache_built_ = !mission_key_to_idx_.empty() &&
                            !item_key_to_idx_.empty() &&
                            (!craft_mats_by_result_.empty() || !refine_mats_by_target_.empty());
@@ -4041,7 +4287,9 @@ bool GameBridge::collect_condition_item_keys(const uint8_t* cond_arr, uint32_t c
     return true;
 }
 
-bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor, std::unordered_set<uint16_t>& out_keys) {
+bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor,
+    float player_x, float player_y, float player_z,
+    std::unordered_set<uint16_t>& out_keys) {
     out_keys.clear();
     if (!syms_.can_protect_quest_items() || !build_mission_index_cache_once()) {
         return false;
@@ -4204,6 +4452,34 @@ bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor, s
         }
     }
 
+    // Proximity untaken-quest safeguard: while standing inside an uncompleted quest's immediate area
+    // ([50m, 150m] around its MissionStaticInfo/StageInfo coordinate), protect its required items and
+    // ingredients so items looted from a table or ground right before accepting the quest are never sold.
+    // Leaving the area without accepting the quest automatically drops the safeguard.
+    auto is_mission_completed = [&](uint32_t key) noexcept -> bool {
+        if (key == 0u) {
+            return false;
+        }
+        const auto sit = state_by_key.find(key);
+        return sit != state_by_key.end() && ((sit->second & 0xFFu) == 0x05u);
+    };
+    size_t nearby_untaken_quests = 0;
+    if (is_world_coord_nonzero(player_x, player_y, player_z)) {
+        for (const auto& anchor : proximity_quest_anchors_) {
+            if (is_mission_completed(anchor.mission_key) || is_mission_completed(anchor.parent_key)) {
+                continue;
+            }
+            if (!is_within_proximity_quest_area(player_x, player_y, player_z,
+                    anchor.x, anchor.y, anchor.z, anchor.radius_m)) {
+                continue;
+            }
+            ++nearby_untaken_quests;
+            for (uint16_t item_idx : anchor.required_items) {
+                out_keys.insert(item_idx);
+            }
+        }
+    }
+
     std::vector<uint16_t> sorted_keys(out_keys.begin(), out_keys.end());
     std::sort(sorted_keys.begin(), sorted_keys.end());
     if (sorted_keys != last_logged_quest_guard_keys_) {
@@ -4219,8 +4495,8 @@ bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor, s
             if (sorted_keys.size() > 16) {
                 list += ",...";
             }
-            Logger::instance().info("Auto-Sell active quest item guard protecting %zu item key(s): [%s]",
-                sorted_keys.size(), list.c_str());
+            Logger::instance().info("Auto-Sell active quest item guard protecting %zu item key(s) (nearbyUntaken=%zu): [%s]",
+                sorted_keys.size(), nearby_untaken_quests, list.c_str());
         }
     }
     return true;
@@ -4375,7 +4651,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
     std::unordered_set<uint16_t> active_quest_item_keys;
     bool quest_guard_verified = false;
     if (cfg.protect_active_quest_items || cfg.sell_learned_papers) {
-        if (!collect_active_quest_item_keys(world.self_player_actor, active_quest_item_keys)) {
+        if (!collect_active_quest_item_keys(world.self_player_actor, world.self_x, world.self_y, world.self_z, active_quest_item_keys)) {
             if (cfg.protect_active_quest_items) {
                 if (!logged_quest_guard_unavailable_) {
                     logged_quest_guard_unavailable_ = true;
