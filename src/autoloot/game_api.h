@@ -311,12 +311,6 @@ private:
     std::unordered_map<uint16_t, ItemStaticCacheEntry> item_static_cache_;
     // Static read-only MissionStaticInfo, ItemStaticInfo, ConditionData vtable, and MultiChange recipe caches
     // for active in-journal quest item and crafting/refining material protection.
-    struct MissionDirectItemsEntry {
-        uint32_t mission_key = 0;
-        uint32_t parent_key = 0;
-        std::vector<uint16_t> direct_items;
-    };
-
     bool mission_cache_built_ = false;
     std::unordered_map<uint32_t, uint16_t> mission_key_to_idx_;
     uint32_t cached_item_static_count_ = 0;
@@ -324,7 +318,6 @@ private:
     std::unordered_map<uintptr_t, ConditionNodeKind> cond_vtable_kind_cache_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> craft_mats_by_result_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> refine_mats_by_target_;
-    std::vector<MissionDirectItemsEntry> mission_direct_items_cache_;
     std::vector<uint16_t> last_logged_quest_guard_keys_;
     // Dedupes server-side error diagnostics to one log line per unique (kind, gimmick_key, error_code).
     std::unordered_set<uint64_t> logged_server_errors_;

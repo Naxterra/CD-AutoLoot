@@ -3977,62 +3977,6 @@ bool GameBridge::build_mission_index_cache_once() {
             refine_mats_by_target_);
     }
 
-    // Build one-time cache of direct required/condition items for every mission (including not-yet-taken quests)
-    // along with each sub-mission's parent quest key so Auto-Sell protects future quest items in O(cached_entries)
-    // and automatically releases them as soon as the mission or its parent quest completes.
-    std::vector<uint32_t> parent_key_by_mission_idx(view.count, 0u);
-    for (uint32_t i = 0; i < view.count; ++i) {
-        uint32_t pmk = 0;
-        if (!seh_read_mission_entry_key(view, i, pmk) || pmk == 0u) {
-            continue;
-        }
-        uint16_t subs[64] = {};
-        uint32_t sub_cnt = 0;
-        if (!seh_read_mission_subs(view, i, subs, 64u, sub_cnt)) {
-            return false;
-        }
-        for (uint32_t s = 0; s < sub_cnt; ++s) {
-            if (subs[s] < view.count && parent_key_by_mission_idx[subs[s]] == 0u) {
-                parent_key_by_mission_idx[subs[s]] = pmk;
-            }
-        }
-    }
-
-    mission_direct_items_cache_.clear();
-    for (uint32_t i = 0; i < view.count; ++i) {
-        uint32_t mk = 0;
-        if (!seh_read_mission_entry_key(view, i, mk) || mk == 0u) {
-            continue;
-        }
-        std::unordered_set<uint16_t> direct_set;
-        uint16_t reqs[16] = {};
-        uint32_t req_cnt = 0;
-        if (!seh_read_mission_reqs(view, i, reqs, 16u, req_cnt)) {
-            return false;
-        }
-        for (uint32_t r = 0; r < req_cnt; ++r) {
-            direct_set.insert(reqs[r]);
-        }
-        RawMissionCondRef cond_refs[192] = {};
-        uint32_t cond_cnt = 0;
-        if (!seh_read_mission_cond_indices(view, i, cond_refs, 192u, cond_cnt)) {
-            return false;
-        }
-        for (uint32_t c = 0; c < cond_cnt; ++c) {
-            if (!collect_condition_item_keys(conds.arr, conds.count, cond_refs[c].cond_idx,
-                    cached_item_static_count_, direct_set)) {
-                return false;
-            }
-        }
-        if (!direct_set.empty()) {
-            MissionDirectItemsEntry entry{};
-            entry.mission_key = mk;
-            entry.parent_key = parent_key_by_mission_idx[i];
-            entry.direct_items.assign(direct_set.begin(), direct_set.end());
-            mission_direct_items_cache_.push_back(std::move(entry));
-        }
-    }
-
     mission_cache_built_ = !mission_key_to_idx_.empty() &&
                            !item_key_to_idx_.empty() &&
                            (!craft_mats_by_result_.empty() || !refine_mats_by_target_.empty());
@@ -4257,25 +4201,6 @@ bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor, s
             if (!collect_mission_reqs_and_conds(subs[s], true)) {
                 return false;
             }
-        }
-    }
-
-    // Also protect direct required/condition items for all not-yet-completed (including not-yet-taken) quests
-    // so turn-in items gathered before accepting a quest are never auto-sold (~59 sellable items game-wide,
-    // automatically shrinking as quests complete).
-    auto is_mission_completed = [&](uint32_t key) noexcept -> bool {
-        if (key == 0u) {
-            return false;
-        }
-        const auto sit = state_by_key.find(key);
-        return sit != state_by_key.end() && ((sit->second & 0xFFu) == 0x05u);
-    };
-    for (const auto& entry : mission_direct_items_cache_) {
-        if (is_mission_completed(entry.mission_key) || is_mission_completed(entry.parent_key)) {
-            continue;
-        }
-        for (uint16_t item_idx : entry.direct_items) {
-            out_keys.insert(item_idx);
         }
     }
 
