@@ -1,0 +1,16 @@
+# Build outputs
+build/
+dist/
+out/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.asi
+*.dll
+*.exe
+*.log
+*.user
+.vs/
+CMakeUserPresets.json

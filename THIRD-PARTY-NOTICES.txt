@@ -1,0 +1,3 @@
+Nax-AutoLoot Third-Party Notices
+
+This release bundles no third-party libraries or external dependencies. It is built solely against the standard Windows SDK and the C++20 standard library.
