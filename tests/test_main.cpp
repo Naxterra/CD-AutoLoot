@@ -2245,6 +2245,32 @@ bool proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_o
     return true;
 }
 
+bool server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers(const char* current_test_name) {
+    constexpr uintptr_t kModBase = 0x140000000ULL;
+    constexpr uint32_t kImgSize = 0x142F3000u;
+    constexpr uintptr_t kVtableVa = kModBase + 0x05D01000ULL;
+    constexpr uintptr_t kRttiColVa = kModBase + 0x06102000ULL;
+    constexpr uintptr_t kVanillaSlot2Va = kModBase + 0x02EE0A30ULL;
+    constexpr uintptr_t kThirdPartyAsiSlot2Va = 0x7FF912345678ULL;
+
+    // 1. Vanilla in-module vtable and slot 2 pass for both 0x080E (8 slots) and 0x0804 (3 slots).
+    CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kVanillaSlot2Va, 3u, kModBase, kImgSize));
+
+    // 2. Third-party ASI hook on vtable[2] (e.g. AbyssFortuneProbe.asi outside CrimsonDesert.exe) still passes.
+    CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kThirdPartyAsiSlot2Va, 3u, kModBase, kImgSize));
+
+    // 3. Null slot 2, out-of-module vtable, out-of-module RTTI locator, or zero slots are rejected.
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, 0ULL, 8u, kModBase, kImgSize));
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kThirdPartyAsiSlot2Va, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kThirdPartyAsiSlot2Va, kVanillaSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kModBase, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kModBase + kImgSize - 8u, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kVanillaSlot2Va, 0u, kModBase, kImgSize));
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2314,6 +2340,7 @@ int main(int argc, char** argv) {
     run_test("external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely", external_language_packs_parse_utf8_fallback_missing_keys_and_format_placeholders_safely);
     run_test("language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files", language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files);
     run_test("proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside", proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside);
+    run_test("server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers", server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

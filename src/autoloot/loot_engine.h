@@ -437,4 +437,18 @@ private:
     std::unordered_map<uint64_t, CooldownEntry> last_attempt_;
 };
 
+// Validates a TrocTr server timer handler vtable before cloning (0x080E) or
+// resolving the handler object for an AOB-verified engine timer callback (0x0804).
+// Third-party ASI mods (such as AbyssFortune) may hook vtable[2] (+0x10) to point
+// outside CrimsonDesert.exe; because Nax-AutoLoot replaces slot 2 on its cloned
+// 0x080E handler and invokes the AOB-verified 0x0804 function directly, slot 2
+// only needs to be non-null while the vtable and its RTTI locator remain in-module.
+bool is_valid_server_timer_handler_vtable(
+    uintptr_t vtable_va,
+    uintptr_t rtti_col_va,
+    uintptr_t slot2_va,
+    size_t required_slots,
+    uintptr_t module_base,
+    uint32_t image_size) noexcept;
+
 } // namespace nax

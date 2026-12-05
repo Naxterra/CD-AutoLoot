@@ -1099,4 +1099,33 @@ void LootScheduler::clear() {
     last_attempt_.clear();
 }
 
+bool is_valid_server_timer_handler_vtable(
+    uintptr_t vtable_va,
+    uintptr_t rtti_col_va,
+    uintptr_t slot2_va,
+    size_t required_slots,
+    uintptr_t module_base,
+    uint32_t image_size) noexcept {
+    if (module_base == 0 || image_size < sizeof(uintptr_t) || required_slots == 0 ||
+        vtable_va < sizeof(uintptr_t) || slot2_va == 0) {
+        return false;
+    }
+    const uintptr_t module_end = module_base + static_cast<uintptr_t>(image_size);
+    if (module_end < module_base) {
+        return false;
+    }
+    const size_t table_bytes = required_slots * sizeof(uintptr_t);
+    if (table_bytes / sizeof(uintptr_t) != required_slots || vtable_va > module_end - table_bytes) {
+        return false;
+    }
+    const uintptr_t rtti_slot_va = vtable_va - sizeof(uintptr_t);
+    if (rtti_slot_va < module_base || rtti_slot_va >= module_end) {
+        return false;
+    }
+    if (rtti_col_va < module_base || rtti_col_va >= module_end) {
+        return false;
+    }
+    return true;
+}
+
 } // namespace nax

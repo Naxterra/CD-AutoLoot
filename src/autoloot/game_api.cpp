@@ -3078,22 +3078,26 @@ bool seh_init_nax_server_handler(const ResolvedSymbols& syms) noexcept {
         if (!real_vt || real_vt_va < sizeof(uintptr_t) ||
             !is_in_module(real_vt_va - sizeof(uintptr_t), syms.module_base, syms.image_size) ||
             !is_in_module(real_vt_va + kServerHandlerVtableSlots * sizeof(uintptr_t) - 1, syms.module_base, syms.image_size) ||
-            !is_in_range(real_vt[2], syms.code_base, syms.code_size)) {
+            !is_valid_server_timer_handler_vtable(
+                real_vt_va, real_vt[-1], real_vt[2], kServerHandlerVtableSlots, syms.module_base, syms.image_size)) {
             return false;
         }
 
-        // Also resolve official 0x0804 (TrocTrPushCharacterToInventoryOnceTimer) handler and verify its vtable[2]
-        // matches the AOB-resolved 0x308ABC0 entry before enabling live critter catching.
-        if (syms.fn_server_push_char_timer != 0) {
+        // Also resolve official 0x0804 (TrocTrPushCharacterToInventoryOnceTimer) handler.
+        // Third-party ASI mods (such as AbyssFortune) may overwrite push_vt[2] with their own wrapper;
+        // verify the vtable and RTTI locator belong to CrimsonDesert.exe and invoke the AOB-verified engine function directly.
+        if (syms.fn_server_push_char_timer != 0 &&
+            is_in_range(syms.fn_server_push_char_timer, syms.code_base, syms.code_size)) {
             void* push_handler = find_handler(mgr, kOpcodePushCharOnceTimer, table_ver);
             if (push_handler) {
                 const auto* push_vt = *reinterpret_cast<const uintptr_t* const*>(push_handler);
                 const uintptr_t push_vt_va = reinterpret_cast<uintptr_t>(push_vt);
-                if (push_vt &&
-                    is_in_module(push_vt_va, syms.module_base, syms.image_size) &&
+                if (push_vt && push_vt_va >= sizeof(uintptr_t) &&
+                    is_in_module(push_vt_va - sizeof(uintptr_t), syms.module_base, syms.image_size) &&
                     is_in_module(push_vt_va + 3 * sizeof(uintptr_t) - 1, syms.module_base, syms.image_size) &&
-                    push_vt[2] == syms.fn_server_push_char_timer) {
-                    g_push_char_timer_fn.store(push_vt[2], std::memory_order_release);
+                    is_valid_server_timer_handler_vtable(
+                        push_vt_va, push_vt[-1], push_vt[2], 3u, syms.module_base, syms.image_size)) {
+                    g_push_char_timer_fn.store(syms.fn_server_push_char_timer, std::memory_order_release);
                     g_push_char_timer_handler.store(push_handler, std::memory_order_release);
                 }
             }
