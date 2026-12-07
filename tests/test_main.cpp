@@ -2441,6 +2441,43 @@ bool auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_gua
     return true;
 }
 
+bool gold_bars_and_unopened_loot_bags_are_never_auto_sold(const char* current_test_name) {
+    // 1. Category_GoldBar (338: GoldBar 2084, GoldBar_Fake 2085, Item_Natural_Pearl 7792) under eItemType::Material (0x1F)
+    //    must always classify as Protected on both client and server regardless of SellMaterialsBelowRarity / SellDefaultBelowRarity.
+    CHECK(nax::classify_item_sell_category(nax::kItemTypeMaterial, nax::kItemCategoryGoldBar) == nax::AutoSellCategory::Protected);
+    CHECK(!nax::is_server_sell_category_allowed(nax::kItemTypeMaterial, nax::kItemCategoryGoldBar, false, true, true));
+
+    nax::AutoLootConfig cfg{};
+    cfg.sell_default_below_rarity = nax::kSellBelowAll;
+    cfg.sell_materials_below_rarity = nax::kSellBelowAll;
+    cfg.protect_camp_donation_items = false;
+
+    nax::SellCandidate gold_bar{};
+    gold_bar.slot_no = 1;
+    gold_bar.item_key = 2084;
+    gold_bar.count = 2;
+    gold_bar.item_type = nax::kItemTypeMaterial;
+    gold_bar.category_idx = nax::kItemCategoryGoldBar;
+    gold_bar.item_rarity = 0;
+    gold_bar.unsellable = false;
+    gold_bar.has_sell_currency = true;
+    gold_bar.static_info_resolved = true;
+    CHECK(!nax::should_auto_sell_item(gold_bar, cfg));
+
+    // 2. Unopened lootable satchels/chests (e.g. Collection_Prop_Chest_0001 under Material cat=192)
+    //    must not be auto-sold while AutoOpenLootBags=1 so Auto-Sell never races Auto-Open.
+    nax::SellCandidate satchel = gold_bar;
+    satchel.slot_no = 2;
+    satchel.item_key = 672;
+    satchel.category_idx = nax::kItemCategoryMaterials;
+    satchel.is_auto_open_loot_bag = true;
+    cfg.auto_open_loot_bags = true;
+    CHECK(!nax::should_auto_sell_item(satchel, cfg));
+    cfg.auto_open_loot_bags = false;
+    CHECK(nax::should_auto_sell_item(satchel, cfg));
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2513,6 +2550,7 @@ int main(int argc, char** argv) {
     run_test("server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers", server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers);
     run_test("split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip", split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip);
     run_test("auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards", auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards);
+    run_test("gold_bars_and_unopened_loot_bags_are_never_auto_sold", gold_bars_and_unopened_loot_bags_are_never_auto_sold);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

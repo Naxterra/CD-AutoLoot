@@ -129,7 +129,7 @@ bool append_unique_knowledge_index(uint16_t kn_idx, uint16_t* out_idxs, uint8_t&
 
 bool is_server_sell_category_allowed(uint8_t item_type, uint16_t category_idx, bool has_knowledge_link,
     bool sell_learned_papers, bool knowledge_confirmed_learned) noexcept {
-    if (classify_item_sell_category(item_type) != AutoSellCategory::Protected) {
+    if (classify_item_sell_category(item_type, category_idx) != AutoSellCategory::Protected) {
         return true;
     }
     return sell_learned_papers &&
@@ -319,7 +319,12 @@ bool is_item_key_excluded_from_sell(uint16_t item_key, const AutoLootConfig& cfg
 // Map verified Crimson Desert eItemType (ItemStaticInfo + 0x38, 0..104) to an Auto-Sell category.
 // Protected items (Money, Keys, Quests, Recipes, Books, Permits, TreasureMaps, Trade Goods, unknown types)
 // are fail-closed so Auto-Sell can never liquidate irreplaceable or trade-route items.
-AutoSellCategory classify_item_sell_category(uint8_t item_type) noexcept {
+AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx) noexcept {
+    // Bank Gold Bars (2084 GoldBar, 2085 GoldBar_Fake, 7792 Item_Natural_Pearl) are stored under
+    // eItemType::Material (0x1F) with _categoryInfo == 338 (Category_GoldBar) and must never be auto-sold.
+    if (category_idx == kItemCategoryGoldBar) {
+        return AutoSellCategory::Protected;
+    }
     switch (item_type) {
         // Equipment (weapons, armor, accessories, shields, mount/pet gear, backpacks, quivers)
         case 0x03: // Armor
@@ -572,13 +577,16 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     if (cfg.protect_camp_donation_items && item.is_camp_donatable) {
         return false;
     }
+    if (cfg.auto_open_loot_bags && item.is_auto_open_loot_bag) {
+        return false;
+    }
     if (cfg.keep_best_equipment_per_type && item.is_best_of_equip_type) {
         return false;
     }
     if (is_item_key_excluded_from_sell(item.item_key, cfg)) {
         return false;
     }
-    const AutoSellCategory cat = classify_item_sell_category(item.item_type);
+    const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx);
     if (cat == AutoSellCategory::Protected) {
         if (is_quest_typed_readable_item_type(item.item_type) && item.needed_by_active_quest) {
             return false;
@@ -828,7 +836,7 @@ std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
             }
         }
         planned.push_back(PlannedSell{item.slot_no, item.item_key, item.count,
-            classify_item_sell_category(item.item_type)});
+            classify_item_sell_category(item.item_type, item.category_idx)});
     }
     return planned;
 }

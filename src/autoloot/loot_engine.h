@@ -52,6 +52,7 @@ struct SellCandidate {
     bool unsellable = false;
     bool has_sell_currency = false;
     bool is_camp_donatable = false;
+    bool is_auto_open_loot_bag = false;
     bool static_info_resolved = false;
     // True when this item_key is required by an active in-journal quest (current or upcoming step).
     bool needed_by_active_quest = false;
@@ -229,6 +230,7 @@ constexpr uint8_t kServerLootFlagAllowUnminedOreVein = 0x02u;
 constexpr uint8_t kServerSellFlagProtectTools = 0x01u;
 constexpr uint8_t kServerSellFlagSellLearnedPapers = 0x02u;
 constexpr uint8_t kServerSellFlagProtectCampDonation = 0x04u;
+constexpr uint8_t kServerSellFlagProtectLootBags = 0x08u;
 constexpr uint8_t kServerUseBoxFlagOpenAll = 0x01u;
 constexpr uint8_t kServerUseBoxFlagIsBird = 0x02u;
 constexpr uint8_t kServerUseBoxFlagIsLootBag = 0x04u;
@@ -259,6 +261,7 @@ constexpr uint16_t kItemCategoryConsumables = 151u;
 constexpr uint16_t kItemCategoryMaterials = 192u;
 constexpr uint16_t kItemCategoryOresAndWood = 194u;
 constexpr uint16_t kItemCategoryHerbsAndPlants = 197u;
+constexpr uint16_t kItemCategoryGoldBar = 338u;
 constexpr uint16_t kItemIdxBranchFirst = 1341u;
 constexpr uint16_t kItemIdxBranchLast = 1345u;
 constexpr uint32_t kInvalidItemUseIdx = 0xFFFFFFFFu;
@@ -337,7 +340,7 @@ bool is_tool_or_utility_item(uint8_t item_type, uint16_t item_key) noexcept;
 // slot carries the same item_key with positive count so the last copy can never be sold).
 bool is_server_tool_sell_allowed(uint8_t item_type, uint16_t item_key, bool protect_tools, bool has_other_bag_copy) noexcept;
 bool is_item_key_excluded_from_sell(uint16_t item_key, const AutoLootConfig& cfg) noexcept;
-AutoSellCategory classify_item_sell_category(uint8_t item_type) noexcept;
+AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx = 0xFFFFu) noexcept;
 uint8_t resolve_sell_threshold(AutoSellCategory cat, const AutoLootConfig& cfg) noexcept;
 void mark_duplicate_tools_sellable(std::vector<SellCandidate>& items);
 void mark_best_equipment_per_type_protected(

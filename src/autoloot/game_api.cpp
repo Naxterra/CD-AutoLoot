@@ -2667,6 +2667,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         const bool protect_tools = (req.flags & kServerSellFlagProtectTools) != 0;
         const bool sell_learned_papers = (req.flags & kServerSellFlagSellLearnedPapers) != 0;
         const bool protect_camp_donation = (req.flags & kServerSellFlagProtectCampDonation) != 0;
+        const bool protect_loot_bags = (req.flags & kServerSellFlagProtectLootBags) != 0;
         bool has_other_tool_copy = false;
         if (item_static && protect_tools && is_deduplicable_tool_item(item_static[0x38], live_key) &&
             main_bag_items && main_bag_count > 0) {
@@ -2726,9 +2727,19 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
                 }
             }
         }
+        bool live_is_loot_bag = false;
+        if (item_static && protect_loot_bags) {
+            uint32_t rb_single = kInvalidItemUseIdx;
+            uint32_t rb_all = kInvalidItemUseIdx;
+            seh_read_item_random_box_uses(syms, item_static, rb_single, rb_all);
+            live_is_loot_bag = is_auto_open_loot_bag_item(
+                item_static[0x38], live_category_idx,
+                rb_single != kInvalidItemUseIdx, rb_all != kInvalidItemUseIdx);
+        }
         if (!item_static || item_static[0x22] != 0 ||
             *reinterpret_cast<const uint32_t*>(item_static + 0x1A0) == 0 ||
             (protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
+            live_is_loot_bag ||
             !is_server_sell_category_allowed(item_static[0x38], live_category_idx, live_has_kn_link, sell_learned_papers, live_kn_learned) ||
             !is_server_tool_sell_allowed(item_static[0x38], live_key, protect_tools, has_other_tool_copy)) {
             out.fail_code = 0xE000010Cu;
@@ -5104,6 +5115,9 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
             cand.unsellable = st.unsellable;
             cand.has_sell_currency = st.has_sell_currency;
             cand.is_camp_donatable = st.is_camp_donatable;
+            cand.is_auto_open_loot_bag = is_auto_open_loot_bag_item(
+                st.item_type, st.category_idx,
+                st.rb_use_single_idx != kInvalidItemUseIdx, st.rb_use_all_idx != kInvalidItemUseIdx);
             cand.static_info_resolved = true;
             if (is_quest_typed_readable_item_type(st.item_type) && !quest_guard_verified) {
                 cand.needed_by_active_quest = true;
@@ -5141,7 +5155,8 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
     const uint8_t sell_flags =
         (eff_cfg.protect_tools_and_utility ? kServerSellFlagProtectTools : 0u) |
         (eff_cfg.sell_learned_papers ? kServerSellFlagSellLearnedPapers : 0u) |
-        (eff_cfg.protect_camp_donation_items ? kServerSellFlagProtectCampDonation : 0u);
+        (eff_cfg.protect_camp_donation_items ? kServerSellFlagProtectCampDonation : 0u) |
+        (eff_cfg.auto_open_loot_bags ? kServerSellFlagProtectLootBags : 0u);
     for (const auto& act : planned) {
         if (seh_dispatch_server_sell(syms_, world.self_actor_key, world.self_session_id,
                 act.slot_no, act.item_key, act.count, sell_flags)) {
