@@ -3006,6 +3006,58 @@ void execute_server_sell_task(const ResolvedSymbols& syms, void* self_player,
     seh_end_server_tx(tx_scope);
 }
 
+// Invokes ServerInventoryActorComponent::useRandomBox (0x2F954C0) silently in the background.
+// Verified in CrimsonDesert.exe at 0x2F95C06 -> 0x2F962D9 -> 0x2E2D880:
+// useRandomBox checks ItemUseData_RandomBox + 0x42 != 0xFFFF to set arg9 (send modal
+// TrocTrUseRandomBoxAck popup) on its inner commit helper (0x2F95F90). Temporarily
+// setting that heap-resident uint16_t to 0xFFFF for the duration of the server-thread
+// call skips 0x2E2D880 while still committing the full stack removal and drop additions,
+// and restores the original value unconditionally in __finally so manual UI usage is untouched.
+uint32_t* seh_invoke_use_random_box_silent(
+    FnServerUseRandomBox fn_use_rb,
+    void* inv_comp_ptr,
+    uint32_t* err_ptr,
+    uint16_t item_key,
+    uint32_t item_use_idx,
+    uint16_t bag_type,
+    uint64_t item_uid,
+    uint16_t slot_no,
+    int64_t use_count,
+    uint16_t* popup_id_ptr) noexcept {
+    bool suppressed = false;
+    uint16_t saved_popup_id = 0xFFFFu;
+    if (popup_id_ptr != nullptr) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(popup_id_ptr, &mbi, sizeof(mbi)) == sizeof(mbi) &&
+            mbi.State == MEM_COMMIT &&
+            (mbi.Protect == PAGE_READWRITE || mbi.Protect == PAGE_WRITECOPY ||
+             mbi.Protect == PAGE_EXECUTE_READWRITE)) {
+            saved_popup_id = *popup_id_ptr;
+            if (saved_popup_id != 0xFFFFu) {
+                *popup_id_ptr = 0xFFFFu;
+                suppressed = true;
+            }
+        }
+    }
+    uint32_t* ret_err = nullptr;
+    __try {
+        ret_err = fn_use_rb(
+            inv_comp_ptr,
+            err_ptr,
+            item_key,
+            item_use_idx,
+            bag_type,
+            item_uid,
+            slot_no,
+            use_count);
+    } __finally {
+        if (suppressed && popup_id_ptr != nullptr) {
+            *popup_id_ptr = saved_popup_id;
+        }
+    }
+    return ret_err;
+}
+
 void seh_execute_server_use_box(const ResolvedSymbols& syms, void* self_player,
     const NaxServerUseBoxPayload& req, ServerUseBoxOutcome& out) noexcept {
     out = ServerUseBoxOutcome{};
@@ -3114,10 +3166,23 @@ void seh_execute_server_use_box(const ResolvedSymbols& syms, void* self_player,
         const int64_t use_count = use_open_all ? capped_count : 1LL;
         out.count = use_count;
 
+        uint16_t* popup_id_ptr = nullptr;
+        auto lookup_use = reinterpret_cast<FnLookupByU32>(syms.fn_lookup_item_use_info);
+        if (lookup_use) {
+            const auto* uinfo = reinterpret_cast<const uint8_t*>(lookup_use(uim, req.item_use_idx));
+            if (uinfo) {
+                auto* udata = *reinterpret_cast<uint8_t* const*>(uinfo + 0x10);
+                if (udata && udata[0x18] == kItemUseDataTypeRandomBox) {
+                    popup_id_ptr = reinterpret_cast<uint16_t*>(udata + 0x42);
+                }
+            }
+        }
+
         uint64_t err_buf[2] = {0, 0};
         auto* err_ptr = reinterpret_cast<uint32_t*>(&err_buf[0]);
         auto fn_use_rb = reinterpret_cast<FnServerUseRandomBox>(syms.fn_server_use_random_box);
-        uint32_t* ret_err = fn_use_rb(
+        uint32_t* ret_err = seh_invoke_use_random_box_silent(
+            fn_use_rb,
             inv_comp_ptr,
             err_ptr,
             live_key,
@@ -3125,7 +3190,8 @@ void seh_execute_server_use_box(const ResolvedSymbols& syms, void* self_player,
             kBagTypeMainInventory,
             live_uid,
             req.slot_no,
-            use_count);
+            use_count,
+            popup_id_ptr);
         out.executed = true;
         out.error_code = ret_err ? *ret_err : *err_ptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
