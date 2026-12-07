@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.6.0";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.6.0";
+inline constexpr const char* kAutoLootVersionA = "v1.6.1";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.6.1";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -62,6 +62,9 @@ struct AutoLootConfig {
     bool loot_ores_and_wood = true;
     // Opt-in (default OFF): extract unmined ore veins (/00_common/collect/mine/ pure Material cat-194 nodes) without mining.
     bool loot_unmined_ore_veins = false;
+    // Opt-in (default OFF): only loot corpses/carcasses and dynamically dropped items (enemy/broken-object drops),
+    // skipping static world-placed camp items, gatherables, and live critters.
+    bool loot_dropped_items_only = false;
     bool loot_gatherables = true;
     bool loot_critters = true;
     bool loot_birds = true;

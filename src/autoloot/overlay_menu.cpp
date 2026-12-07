@@ -125,8 +125,9 @@ enum ControlId : int {
     kIdToggleInvFull = 210,
     kIdToggleAutoButcherBirds = 211,
     kIdToggleAutoOpenBags = 212,
-    kIdToggleUnminedOre = 213,
-    kIdToggleSteal = 214,
+    kIdToggleDroppedOnly = 213,
+    kIdToggleUnminedOre = 214,
+    kIdToggleSteal = 215,
     kIdRarity0 = 300, // 300..305
     kIdBtnSweep = 400,
     kIdBtnDump = 401,
@@ -168,7 +169,7 @@ struct LayoutRects {
     RECT range_minus{};
     RECT range_plus{};
     RECT presets[5]{};
-    RECT toggles[15]{};
+    RECT toggles[16]{};
     RECT rarities[6]{};
 
     // Auto-Sell tab rects
@@ -243,12 +244,15 @@ LayoutRects compute_layout() noexcept {
         l.toggles[1 + i] = {x0, y0, x0 + col_w, y0 + 26};
     }
     y += 6 * 30;
-    // Row 7: Full-width opt-in Unmined Ore Veins toggle
-    l.toggles[13] = {kPadX, y, kWinWidth - kPadX, y + 28};
+    // Row 7: Full-width opt-in Dropped Items Only toggle
+    l.toggles[13] = {kPadX, y, kWinWidth - kPadX, y + 26};
+    y += 30;
+    // Row 8: Full-width opt-in Unmined Ore Veins toggle
+    l.toggles[14] = {kPadX, y, kWinWidth - kPadX, y + 26};
+    y += 30;
+    // Row 9: Full-width Allow Stealing warning toggle
+    l.toggles[15] = {kPadX, y, kWinWidth - kPadX, y + 26};
     y += 32;
-    // Row 8: Full-width Allow Stealing warning toggle
-    l.toggles[14] = {kPadX, y, kWinWidth - kPadX, y + 28};
-    y += 34;
 
     y += 20;
     const int rar_gap = 8;
@@ -340,7 +344,7 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         for (int i = 0; i < 5; ++i) {
             if (pt_in_rect(l.presets[i], x, y)) return kIdPreset0 + i;
         }
-        for (int i = 0; i < 15; ++i) {
+        for (int i = 0; i < 16; ++i) {
             if (pt_in_rect(l.toggles[i], x, y)) return kIdToggleEnabled + i;
         }
         for (int i = 0; i < 6; ++i) {
@@ -1096,6 +1100,7 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
                 case kIdToggleInvFull: cfg_.stop_when_inventory_full = !cfg_.stop_when_inventory_full; break;
                 case kIdToggleAutoButcherBirds: cfg_.auto_butcher_birds = !cfg_.auto_butcher_birds; break;
                 case kIdToggleAutoOpenBags: cfg_.auto_open_loot_bags = !cfg_.auto_open_loot_bags; break;
+                case kIdToggleDroppedOnly: cfg_.loot_dropped_items_only = !cfg_.loot_dropped_items_only; break;
                 case kIdToggleUnminedOre: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
                 case kIdToggleSteal: cfg_.allow_stealing = !cfg_.allow_stealing; break;
                 default: break;
@@ -1247,7 +1252,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
         return;
     }
 
-    const int num_rows = (active_tab_ == 0) ? 17 : (active_tab_ == 1 ? 15 : 7);
+    const int num_rows = (active_tab_ == 0) ? 18 : (active_tab_ == 1 ? 15 : 7);
     if (vk == VK_UP) {
         focus_row_ = (focus_row_ + num_rows - 1) % num_rows;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1298,7 +1303,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
             if (focus_row_ == 0 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 cfg_.range_meters = std::clamp(cfg_.range_meters + (vk == VK_RIGHT ? 5.0f : -5.0f), 1.0f, 200.0f);
                 changed = true;
-            } else if (focus_row_ == 16 && (vk == VK_LEFT || vk == VK_RIGHT)) {
+            } else if (focus_row_ == 17 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 if (vk == VK_LEFT && cfg_.min_rarity > 0) {
                     --cfg_.min_rarity;
                     changed = true;
@@ -1306,7 +1311,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                     ++cfg_.min_rarity;
                     changed = true;
                 }
-            } else if (focus_row_ >= 1 && focus_row_ <= 15 && (vk == VK_SPACE || vk == VK_RETURN)) {
+            } else if (focus_row_ >= 1 && focus_row_ <= 16 && (vk == VK_SPACE || vk == VK_RETURN)) {
                 switch (focus_row_ - 1) {
                     case 0: cfg_.enabled = !cfg_.enabled; break;
                     case 1: cfg_.loot_dead_bodies = !cfg_.loot_dead_bodies; break;
@@ -1321,8 +1326,9 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                     case 10: cfg_.stop_when_inventory_full = !cfg_.stop_when_inventory_full; break;
                     case 11: cfg_.auto_butcher_birds = !cfg_.auto_butcher_birds; break;
                     case 12: cfg_.auto_open_loot_bags = !cfg_.auto_open_loot_bags; break;
-                    case 13: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
-                    case 14: cfg_.allow_stealing = !cfg_.allow_stealing; break;
+                    case 13: cfg_.loot_dropped_items_only = !cfg_.loot_dropped_items_only; break;
+                    case 14: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
+                    case 15: cfg_.allow_stealing = !cfg_.allow_stealing; break;
                     default: break;
                 }
                 changed = true;
@@ -1542,7 +1548,7 @@ void OverlayMenu::paint(HWND hwnd) {
             bool warn_when_on;
         };
         const std::wstring toggle_lbl0 = format_label_with_hotkey(tr.toggle_labels[0], cfg.hotkey_toggle, cfg.ui_language);
-        const ToggleRow rows[15] = {
+        const ToggleRow rows[16] = {
             {toggle_lbl0.c_str(), cfg.enabled, false},
             {tr.toggle_labels[1].c_str(), cfg.loot_dead_bodies, false},
             {tr.toggle_labels[2].c_str(), cfg.loot_ground_items, false},
@@ -1556,11 +1562,12 @@ void OverlayMenu::paint(HWND hwnd) {
             {tr.toggle_labels[10].c_str(), cfg.stop_when_inventory_full, false},
             {tr.toggle_labels[11].c_str(), cfg.auto_butcher_birds, false},
             {tr.toggle_labels[12].c_str(), cfg.auto_open_loot_bags, false},
-            {tr.toggle_labels[13].c_str(), cfg.loot_unmined_ore_veins, false},
-            {tr.toggle_labels[14].c_str(), cfg.allow_stealing, true},
+            {tr.toggle_labels[13].c_str(), cfg.loot_dropped_items_only, false},
+            {tr.toggle_labels[14].c_str(), cfg.loot_unmined_ore_veins, false},
+            {tr.toggle_labels[15].c_str(), cfg.allow_stealing, true},
         };
 
-        for (int i = 0; i < 15; ++i) {
+        for (int i = 0; i < 16; ++i) {
             const bool compact = (i >= 1 && i <= 12);
             const bool hov = (hover_id_ == kIdToggleEnabled + i);
             const bool foc = (focus_row_ == i + 1);
@@ -1587,7 +1594,7 @@ void OverlayMenu::paint(HWND hwnd) {
         }
 
         SelectObject(mem_dc, font_section_);
-        SetTextColor(mem_dc, focus_row_ == 16 ? kColAccent : kColMuted);
+        SetTextColor(mem_dc, focus_row_ == 17 ? kColAccent : kColMuted);
         RECT rar_hdr{kPadX, l.rarities[0].top - 19, kWinWidth - kPadX, l.rarities[0].top - 3};
         DrawTextW(mem_dc, tr.sec_min_rarity.c_str(), -1, &rar_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 

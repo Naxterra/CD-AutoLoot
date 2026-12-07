@@ -659,6 +659,8 @@ AutoLootConfig parse_config_text(std::string_view text) {
             seen_loot_ores_and_wood = true;
         } else if (key == "lootunminedoreveins") {
             cfg.loot_unmined_ore_veins = parse_bool(val, cfg.loot_unmined_ore_veins);
+        } else if (key == "lootdroppeditemsonly" || key == "droppeditemsonly") {
+            cfg.loot_dropped_items_only = parse_bool(val, cfg.loot_dropped_items_only);
         } else if (key == "lootgatherables") cfg.loot_gatherables = parse_bool(val, cfg.loot_gatherables);
         else if (key == "lootcritters") cfg.loot_critters = parse_bool(val, cfg.loot_critters);
         else if (key == "lootbirds") {
@@ -803,6 +805,8 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "LootOresAndWood=" << (clamped.loot_ores_and_wood ? 1 : 0) << "\n"
         << "; Opt-in (default 0): extract unmined ore veins (/00_common/collect/mine/) without using a pickaxe.\n"
         << "LootUnminedOreVeins=" << (clamped.loot_unmined_ore_veins ? 1 : 0) << "\n"
+        << "; Opt-in (default 0): only loot corpses and dynamically dropped items (slain enemies / broken objects), skipping static camp items, gatherables, and critters.\n"
+        << "LootDroppedItemsOnly=" << (clamped.loot_dropped_items_only ? 1 : 0) << "\n"
         << "; Collect other world gatherables and supplies (baskets, dried fish, ceramics, etc.).\n"
         << "LootGatherables=" << (clamped.loot_gatherables ? 1 : 0) << "\n"
         << "; Catch live insects, butterflies, and small land critters directly into inventory.\n"

@@ -216,6 +216,7 @@ struct RawGimmickStatic {
     GatherableSubKind gather_sub_kind = GatherableSubKind::Other;
     bool has_known_gather_sub_kind = false;
     bool is_unmined_ore_vein = false;
+    bool is_drop_pouch_gimmick = false;
 };
 
 struct ServerLootOutcome {
@@ -2054,6 +2055,20 @@ bool seh_lookup_gimmick_static(const ResolvedSymbols& syms, uint16_t gimmick_key
         //     eItemType == 0x1F (Material), _categoryInfo == 194 (Ores & Wood), and _isHousingOnly == 0.
         // Verified across all 15,596 GimmickStaticInfo rows: matches only the 38 placed unmined ore veins
         // and 0 plain breakable/quest rocks (gimmick_mine_stone_01, gimmick_collect_her_rock_b_*), docking targets, attached veins, chests, barrels, or standing trees.
+        // Inspect prefab path for drop-pouch/coin gimmicks (used by LootDroppedItemsOnly).
+        if (!out.is_housing_gimmick) {
+            std::string_view prefab_sv{};
+            const auto* prefab_hdr = *reinterpret_cast<const uint8_t* const*>(info_bytes + 0x18);
+            if (prefab_hdr) {
+                const char* sp = *reinterpret_cast<const char* const*>(prefab_hdr + 0x00);
+                const uint32_t slen = *reinterpret_cast<const uint32_t*>(prefab_hdr + 0x08);
+                if (sp && slen > 0u && slen <= 256u) {
+                    prefab_sv = std::string_view(sp, slen);
+                }
+            }
+            out.is_drop_pouch_gimmick = is_dropped_gimmick_prefab_or_key(prefab_sv, gimmick_key);
+        }
+
         if (!out.has_pickup_interaction) {
             bool matched_unmined_ore_vein = false;
             if (zero_interactions_verified && !out.is_housing_gimmick &&
@@ -4364,6 +4379,7 @@ bool GameBridge::lookup_gimmick_static_cached(uint16_t gimmick_key, GimmickStati
     entry.gather_sub_kind = raw.gather_sub_kind;
     entry.has_known_gather_sub_kind = raw.has_known_gather_sub_kind;
     entry.is_unmined_ore_vein = raw.is_unmined_ore_vein;
+    entry.is_drop_pouch_gimmick = raw.is_drop_pouch_gimmick;
 
     // Cache only real non-fallback GimmickStaticInfo hits whose steal check completed cleanly.
     const bool cacheable = !raw.used_fallback && (!syms_.can_verify_steal() || raw.steal_check_completed);
@@ -5711,11 +5727,13 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                 cand.has_direct_item = dyn.has_direct_item;
                 cand.is_owned_by_others = dyn.is_owned_by_others;
                 cand.is_attached_to_player = dyn.is_attached_to_player;
+                uint8_t direct_item_type = 0xFFu;
                 if (dyn.active && dyn.has_direct_item && dyn.direct_item_key != 0xFFFFu) {
                     ItemStaticCacheEntry item_st{};
                     if (lookup_item_static_cached(dyn.direct_item_key, item_st)) {
                         cand.item_rarity = item_st.rarity;
                         cand.has_known_rarity = true;
+                        direct_item_type = item_st.item_type;
                         cand.is_non_lootable_internal_item = is_non_lootable_internal_item_type(item_st.item_type);
                         cand.is_furniture_item = item_st.is_furniture;
                     } else {
@@ -5736,6 +5754,10 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                         cand.gather_sub_kind = st.gather_sub_kind;
                         cand.has_known_gather_sub_kind = st.has_known_gather_sub_kind;
                         cand.is_unmined_ore_vein = st.is_unmined_ore_vein;
+                        cand.is_dropped_item = is_dropped_ground_item(
+                            dyn.holder_actor_key, hier_parent_key, world.self_actor_key,
+                            dyn.ownership_state, direct_item_type, cand.is_furniture_item,
+                            st.is_drop_pouch_gimmick);
                     }
                 }
             }

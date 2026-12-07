@@ -2533,6 +2533,115 @@ bool per_category_camp_donation_routing_overrides_camp_guard_and_round_trips(con
     return true;
 }
 
+bool dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items(const char* current_test_name) {
+    constexpr uint32_t kSelfKey = 0xA0100001u;
+    constexpr uint32_t kDeadEnemyKey = 0xB01013FEu;
+
+    // 1. Dynamic drop classification helper matches enemy/broken-object pouches, Silver coins, Discard items, and drop prefabs.
+    CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8916u));
+    CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8924u));
+    CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8942u));
+    CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8948u));
+    CHECK(nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/loot_drop_pouch_01.prefab", 1234u));
+    CHECK(!nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/00_common/collect/mine/gimmick_mine_iron_place_01.prefab", 1234u));
+    CHECK(!nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/camp/camp_table_apple.prefab", 4541u));
+
+    // Detached pouch with source enemy holder -> dropped.
+    CHECK(nax::is_dropped_ground_item(kDeadEnemyKey, 0u, kSelfKey, 2u, 0x13u, false, false));
+    // Still parented in hierarchy -> not a detached drop.
+    CHECK(!nax::is_dropped_ground_item(kDeadEnemyKey, kDeadEnemyKey, kSelfKey, 2u, 0x13u, false, false));
+    // Explicitly discarded item -> dropped.
+    CHECK(nax::is_dropped_ground_item(0u, 0u, kSelfKey, 3u, 0x13u, false, false));
+    // Dropped Silver coin (eItemType::Money == 0x00) -> dropped.
+    CHECK(nax::is_dropped_ground_item(0u, 0u, kSelfKey, 2u, 0x00u, false, false));
+    // Static camp furniture or static world-placed item (holder=0, Wild=2, non-money, non-drop-pouch) -> NOT dropped.
+    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelfKey, 2u, 0x1Fu, true, false));
+    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelfKey, 2u, 0x1Fu, false, false));
+    CHECK(!nax::is_dropped_ground_item(kDeadEnemyKey, 0u, kSelfKey, 2u, 0x1Fu, true, true));
+
+    // 2. classify_candidate behavior when LootDroppedItemsOnly=1.
+    nax::AutoLootConfig cfg{};
+    cfg.loot_dropped_items_only = true;
+    cfg.loot_dead_bodies = true;
+    cfg.loot_ground_items = true;
+    cfg.loot_furniture = true;
+    cfg.loot_herbs = true;
+    cfg.loot_ores_and_wood = true;
+    cfg.loot_unmined_ore_veins = true;
+    cfg.loot_gatherables = true;
+    cfg.loot_critters = true;
+    cfg.loot_birds = true;
+    cfg.loot_fish = true;
+
+    // Dead enemy corpse -> still looted.
+    nax::LootCandidate corpse{};
+    corpse.actor_key = kDeadEnemyKey;
+    corpse.actor_type = 3;
+    corpse.has_unlooted_dead_drops = true;
+    CHECK(nax::classify_candidate(corpse, cfg, 25.0f) == nax::LootActionKind::DeadBody);
+
+    // Enemy/broken-object dropped ground item -> looted.
+    nax::LootCandidate drop_pouch{};
+    drop_pouch.actor_key = 0xB01014AAu;
+    drop_pouch.actor_type = 7;
+    drop_pouch.gimmick_active = true;
+    drop_pouch.has_direct_item = true;
+    drop_pouch.has_pickup_interaction = true;
+    drop_pouch.steal_check_completed = true;
+    drop_pouch.is_dropped_item = true;
+    CHECK(nax::classify_candidate(drop_pouch, cfg, 25.0f) == nax::LootActionKind::GroundItem);
+
+    // Static world-placed ground item (camp apple/potion, is_dropped_item=false) -> skipped.
+    nax::LootCandidate static_ground = drop_pouch;
+    static_ground.is_dropped_item = false;
+    CHECK(nax::classify_candidate(static_ground, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // Static camp furniture -> skipped.
+    nax::LootCandidate camp_furn = drop_pouch;
+    camp_furn.is_furniture_item = true;
+    camp_furn.is_dropped_item = false;
+    CHECK(nax::classify_candidate(camp_furn, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // Wild herb gatherable -> skipped.
+    nax::LootCandidate herb{};
+    herb.actor_key = 0xB01014CAu;
+    herb.actor_type = 7;
+    herb.gimmick_active = true;
+    herb.has_gather_drops = true;
+    herb.has_pickup_interaction = true;
+    herb.steal_check_completed = true;
+    herb.gather_sub_kind = nax::GatherableSubKind::Herb;
+    herb.has_known_gather_sub_kind = true;
+    CHECK(nax::classify_candidate(herb, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // Unmined ore vein -> skipped.
+    nax::LootCandidate vein{};
+    vein.actor_key = 0xB01014CBu;
+    vein.actor_type = 7;
+    vein.gimmick_active = true;
+    vein.has_gather_drops = true;
+    vein.has_pickup_interaction = false;
+    vein.steal_check_completed = true;
+    vein.is_unmined_ore_vein = true;
+    CHECK(nax::classify_candidate(vein, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // Live critter -> skipped.
+    nax::LootCandidate critter{};
+    critter.actor_key = 0xB01014CCu;
+    critter.actor_type = 6;
+    critter.has_catchable_critter = true;
+    critter.has_known_critter_type = true;
+    critter.has_known_bird_type = true;
+    CHECK(nax::classify_candidate(critter, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // 3. Config serialization/parsing round-trip.
+    const std::string ini = nax::build_default_config_ini(cfg);
+    CHECK(ini.find("LootDroppedItemsOnly=1") != std::string::npos);
+    const nax::AutoLootConfig rt = nax::parse_config_text(ini);
+    CHECK(rt.loot_dropped_items_only);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2607,6 +2716,7 @@ int main(int argc, char** argv) {
     run_test("auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards", auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards);
     run_test("gold_bars_and_unopened_loot_bags_are_never_auto_sold", gold_bars_and_unopened_loot_bags_are_never_auto_sold);
     run_test("per_category_camp_donation_routing_overrides_camp_guard_and_round_trips", per_category_camp_donation_routing_overrides_camp_guard_and_round_trips);
+    run_test("dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items", dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

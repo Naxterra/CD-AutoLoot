@@ -285,6 +285,7 @@ private:
         GatherableSubKind gather_sub_kind = GatherableSubKind::Other;
         bool has_known_gather_sub_kind = false;
         bool is_unmined_ore_vein = false;
+        bool is_drop_pouch_gimmick = false;
     };
 
     struct CharacterCritterCacheEntry {

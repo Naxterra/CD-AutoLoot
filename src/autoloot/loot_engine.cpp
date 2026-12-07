@@ -1090,6 +1090,64 @@ bool is_non_lootable_internal_item_type(uint8_t item_type) noexcept {
     return item_type == kItemTypeInternalGimmickAttach;
 }
 
+bool is_dropped_gimmick_prefab_or_key(std::string_view prefab_path, uint16_t gimmick_key) noexcept {
+    // Verified from live F10 road/combat dumps: dynamic drop pouches (8916, 8948), dropped Silver coins (8924),
+    // and dropped enemy projectiles/arrows (8942).
+    if (gimmick_key == 8916u || gimmick_key == 8924u || gimmick_key == 8942u || gimmick_key == 8948u) {
+        return true;
+    }
+    if (prefab_path.empty() || is_unmined_ore_vein_prefab_path(prefab_path)) {
+        return false;
+    }
+    auto contains_ci = [](std::string_view hay, std::string_view needle) noexcept {
+        if (needle.empty() || hay.size() < needle.size()) {
+            return false;
+        }
+        const size_t max_pos = hay.size() - needle.size();
+        for (size_t pos = 0; pos <= max_pos; ++pos) {
+            bool match = true;
+            for (size_t j = 0; j < needle.size(); ++j) {
+                unsigned char a = static_cast<unsigned char>(hay[pos + j]);
+                unsigned char b = static_cast<unsigned char>(needle[j]);
+                if (a >= 'A' && a <= 'Z') a = static_cast<unsigned char>(a + ('a' - 'A'));
+                if (b >= 'A' && b <= 'Z') b = static_cast<unsigned char>(b + ('a' - 'A'));
+                if (a != b) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return contains_ci(prefab_path, "loot_drop") || contains_ci(prefab_path, "drop_item") ||
+        contains_ci(prefab_path, "item_drop") || contains_ci(prefab_path, "pouch") ||
+        contains_ci(prefab_path, "money") || contains_ci(prefab_path, "coin");
+}
+
+bool is_dropped_ground_item(uint32_t holder_actor_key, uint32_t hier_parent_key, uint32_t self_actor_key,
+    uint8_t ownership_state, uint8_t direct_item_type, bool is_furniture_item, bool is_drop_pouch_gimmick) noexcept {
+    if (is_furniture_item) {
+        return false;
+    }
+    // 1. Detached drop spawned by a slain enemy or broken object (source actor recorded in holder, no hierarchy parent).
+    if (holder_actor_key != 0u && holder_actor_key != self_actor_key && hier_parent_key == 0u) {
+        return true;
+    }
+    // 2. Explicitly discarded ownership (eOwnershipState::Discard == 3).
+    if (ownership_state == 3u) {
+        return true;
+    }
+    // 3. Dropped Money / Silver coins (eItemType::Money == 0x00).
+    if (direct_item_type == 0x00u) {
+        return true;
+    }
+    // 4. Verified drop pouch / coin / projectile gimmick prefab or key.
+    return is_drop_pouch_gimmick;
+}
+
 uint32_t compute_effective_loot_budget(const AutoLootConfig& cfg, const InventoryCapacity& inv,
     uint32_t in_flight_dispatches) noexcept {
     if (cfg.max_loots_per_tick == 0) {
@@ -1144,6 +1202,9 @@ LootActionKind classify_candidate(const LootCandidate& cand, const AutoLootConfi
     //    - Insects, butterflies, amphibians, and small land wildlife follow LootCritters.
     //    - Fail safe: if critter item type or bird tribe could not be resolved, skip whenever the disabled sub-category could match.
     if (cand.actor_type == 6 && cand.has_catchable_critter) {
+        if (cfg.loot_dropped_items_only) {
+            return LootActionKind::None;
+        }
         if (!cfg.allow_stealing && cand.is_owned_by_others) {
             return LootActionKind::None;
         }
@@ -1182,7 +1243,13 @@ LootActionKind classify_candidate(const LootCandidate& cand, const AutoLootConfi
                 return LootActionKind::None;
             }
             if (cand.is_furniture_item) {
+                if (cfg.loot_dropped_items_only) {
+                    return LootActionKind::None;
+                }
                 return cfg.loot_furniture ? LootActionKind::GroundItem : LootActionKind::None;
+            }
+            if (cfg.loot_dropped_items_only && !cand.is_dropped_item) {
+                return LootActionKind::None;
             }
             return cfg.loot_ground_items ? LootActionKind::GroundItem : LootActionKind::None;
         }
@@ -1192,6 +1259,9 @@ LootActionKind classify_candidate(const LootCandidate& cand, const AutoLootConfi
             // exception is verified zero-interaction unmined ore veins (/00_common/collect/mine/ pure
             // Material cat-194 nodes) when both LootOresAndWood and LootUnminedOreVeins are enabled,
             // matching the server-shard re-verification in seh_invoke_server_loot_on_actor.
+            if (cfg.loot_dropped_items_only && (!cand.is_dropped_item || cand.is_furniture_item || !cand.has_pickup_interaction)) {
+                return LootActionKind::None;
+            }
             if (!cand.has_pickup_interaction) {
                 if (cand.is_unmined_ore_vein && !cand.is_furniture_item &&
                     cfg.loot_ores_and_wood && cfg.loot_unmined_ore_veins) {

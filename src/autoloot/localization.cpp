@@ -156,8 +156,9 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoLoot", "ToggleStopWhenFull", nullptr, NAX_ARR_FIELD(toggle_labels, 10)},
     {"AutoLoot", "ToggleAutoButcherBirds", nullptr, NAX_ARR_FIELD(toggle_labels, 11)},
     {"AutoLoot", "ToggleAutoOpenLootBags", nullptr, NAX_ARR_FIELD(toggle_labels, 12)},
-    {"AutoLoot", "ToggleUnminedOreVeins", nullptr, NAX_ARR_FIELD(toggle_labels, 13)},
-    {"AutoLoot", "ToggleAllowStealing", nullptr, NAX_ARR_FIELD(toggle_labels, 14)},
+    {"AutoLoot", "ToggleDroppedItemsOnly", nullptr, NAX_ARR_FIELD(toggle_labels, 13)},
+    {"AutoLoot", "ToggleUnminedOreVeins", nullptr, NAX_ARR_FIELD(toggle_labels, 14)},
+    {"AutoLoot", "ToggleAllowStealing", nullptr, NAX_ARR_FIELD(toggle_labels, 15)},
     {"AutoLoot", "SecMinRarity", nullptr, NAX_STR_FIELD(sec_min_rarity)},
     {"AutoLoot", "RarityAll", nullptr, NAX_ARR_FIELD(rarity_names, 0)},
     {"AutoLoot", "RarityUncommon", nullptr, NAX_ARR_FIELD(rarity_names, 1)},
@@ -336,6 +337,7 @@ LanguagePack make_builtin_english_pack() {
         L"Stop When Full",
         L"Auto-Butcher Birds",
         L"Auto-Open Bags & Satchels",
+        L"Dropped Items Only (Corpses & Drops)",
         L"Extract Unmined Ore Veins (No Pickaxe)",
         L"Allow Stealing (Town / Owned Items)",
     };
@@ -452,6 +454,7 @@ LanguagePack make_builtin_german_pack() {
         L"Bei vollem Inventar aus",
         L"Vögel automatisch zerlegen",
         L"Beutel & Taschen öffnen",
+        L"Nur gedroppte Beute (Leichen & Drops)",
         L"Unabgebaute Erzadern extrahieren",
         L"Diebstahl erlauben (Stadt / Besitz)",
     };

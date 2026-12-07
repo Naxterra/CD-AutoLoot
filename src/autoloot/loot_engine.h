@@ -113,6 +113,9 @@ struct LootCandidate {
     // True only for verified zero-interaction unmined ore veins under /object/cd_gimmick/00_common/collect/mine/
     // whose drop2 entries are 100% Material (0x1F) in category 194 (47 nodes across all 15,596 GimmickStaticInfo rows).
     bool is_unmined_ore_vein = false;
+    // True when a gimmick is a dynamically dropped item (detached enemy/broken-object drop with source holder != 0,
+    // Discard ownership, dropped Silver/Money, or verified drop-pouch/projectile gimmick) rather than a static placed prop.
+    bool is_dropped_item = false;
     bool gimmick_active = false;
     bool has_direct_item = false;
     bool has_gather_drops = false;
@@ -170,6 +173,9 @@ bool is_gimmick_pickup_interaction_allowed(bool has_pickup_interaction, bool has
 // into hidden internal bag_type=12 and must never be auto-looted.
 constexpr uint8_t kItemTypeInternalGimmickAttach = 0x66u;
 bool is_non_lootable_internal_item_type(uint8_t item_type) noexcept;
+bool is_dropped_gimmick_prefab_or_key(std::string_view prefab_path, uint16_t gimmick_key) noexcept;
+bool is_dropped_ground_item(uint32_t holder_actor_key, uint32_t hier_parent_key, uint32_t self_actor_key,
+    uint8_t ownership_state, uint8_t direct_item_type, bool is_furniture_item, bool is_drop_pouch_gimmick) noexcept;
 
 #pragma pack(push, 1)
 struct PickUpItemOnceTimerPayload {
