@@ -907,24 +907,16 @@ UseBoxKind classify_use_box_candidate(
         return UseBoxKind::None;
     }
     if (cfg.auto_butcher_birds && item.is_bird_item && item.item_type == kItemTypeAnimal) {
-        if (has_all) {
-            out_use_idx = item.rb_use_all_idx;
-            out_open_all = true;
-        } else {
-            out_use_idx = item.rb_use_single_idx;
-            out_open_all = false;
-        }
+        out_use_idx = has_all ? item.rb_use_all_idx : item.rb_use_single_idx;
+        // ServerInventoryActorComponent::useRandomBox (0x2F954C0 / 0x2B41390) rolls use_count times
+        // regardless of ItemUseData_RandomBox::_isOpenAll, so always request full-stack mass butchering.
+        out_open_all = true;
         return UseBoxKind::Bird;
     }
     if (cfg.auto_open_loot_bags &&
         is_auto_open_loot_bag_item(item.item_type, item.category_idx, has_single, has_all)) {
-        if (has_all) {
-            out_use_idx = item.rb_use_all_idx;
-            out_open_all = true;
-        } else {
-            out_use_idx = item.rb_use_single_idx;
-            out_open_all = false;
-        }
+        out_use_idx = has_all ? item.rb_use_all_idx : item.rb_use_single_idx;
+        out_open_all = true;
         return UseBoxKind::LootBag;
     }
     return UseBoxKind::None;

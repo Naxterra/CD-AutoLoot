@@ -3105,8 +3105,13 @@ void seh_execute_server_use_box(const ResolvedSymbols& syms, void* self_player,
             out.error_code = 0xE000020Au;
             return;
         }
-        const bool use_open_all = ((req.flags & kServerUseBoxFlagOpenAll) != 0u) && (req.item_use_idx == live_all_idx);
-        const int64_t use_count = use_open_all ? live_count : 1LL;
+        // ServerInventoryActorComponent::useRandomBox (0x2F954C0) and its drop roller (0x2B41390)
+        // process arg8 (use_count) directly regardless of ItemUseData_RandomBox::_isOpenAll (+0x40),
+        // so mass-butchering birds and mass-opening bags works in one atomic server call even when
+        // an item only defines a single-use RandomBox entry.
+        const bool use_open_all = (req.flags & kServerUseBoxFlagOpenAll) != 0u;
+        const int64_t capped_count = (live_count > 999LL) ? 999LL : live_count;
+        const int64_t use_count = use_open_all ? capped_count : 1LL;
         out.count = use_count;
 
         uint64_t err_buf[2] = {0, 0};
@@ -3426,10 +3431,14 @@ uint32_t* __fastcall nax_server_loot_callback(void* /*handler*/, uint32_t* out_e
                 auto& fb = server_feedback();
                 std::lock_guard<std::mutex> lock(fb.mutex);
                 if (use_out.executed && use_out.error_code == 0) {
+                    const uint32_t processed =
+                        (use_out.count > 0 && use_out.count <= 999LL)
+                            ? static_cast<uint32_t>(use_out.count)
+                            : 1u;
                     if (use_out.kind == UseBoxKind::Bird) {
-                        ++fb.ok_butchered_birds;
+                        fb.ok_butchered_birds += processed;
                     } else if (use_out.kind == UseBoxKind::LootBag) {
-                        ++fb.ok_opened_bags;
+                        fb.ok_opened_bags += processed;
                     }
                 } else if (fb.use_box_failure_count < kMaxServerFeedbackFailures) {
                     fb.use_box_failures[fb.use_box_failure_count++] = use_out;
@@ -5146,6 +5155,9 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         return summary;
     }
     if ((now_ms - world_ready_since_ms_) < 2000ULL) {
+        return summary;
+    }
+    if (!forced_manual && should_pause_loot_for_ui_phase(world.ui_phase)) {
         return summary;
     }
 

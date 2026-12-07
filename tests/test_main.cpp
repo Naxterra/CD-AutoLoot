@@ -2405,11 +2405,16 @@ bool auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_gua
     CHECK(nax::classify_use_box_candidate(bird, cfg, uidx, open_all) == nax::UseBoxKind::None);
     CHECK(nax::classify_use_box_candidate(satchel, cfg, uidx, open_all) == nax::UseBoxKind::None);
 
-    // 4. Enable both: bird prefers OpenAll (675), rat is skipped, satchel prefers OpenAll (564).
+    // 4. Enable both: bird prefers OpenAll (675), single-use-only bird still requests mass open_all on single idx,
+    //    rat is skipped, satchel prefers OpenAll (564).
     cfg.auto_butcher_birds = true;
     cfg.auto_open_loot_bags = true;
     CHECK(nax::classify_use_box_candidate(bird, cfg, uidx, open_all) == nax::UseBoxKind::Bird);
     CHECK(uidx == 675u && open_all);
+    nax::UseBoxCandidate single_only_bird = bird;
+    single_only_bird.rb_use_all_idx = nax::kInvalidItemUseIdx;
+    CHECK(nax::classify_use_box_candidate(single_only_bird, cfg, uidx, open_all) == nax::UseBoxKind::Bird);
+    CHECK(uidx == 674u && open_all);
     CHECK(nax::classify_use_box_candidate(rat, cfg, uidx, open_all) == nax::UseBoxKind::None);
     CHECK(nax::classify_use_box_candidate(satchel, cfg, uidx, open_all) == nax::UseBoxKind::LootBag);
     CHECK(uidx == 564u && open_all);
