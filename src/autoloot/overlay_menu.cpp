@@ -17,7 +17,7 @@ constexpr UINT kMsgSyncConfig = WM_APP + 102;
 constexpr UINT_PTR kTimerRefreshId = 1;
 
 constexpr int kWinWidth = 456;
-constexpr int kWinHeight = 692;
+constexpr int kWinHeight = 768;
 constexpr int kPadX = 20;
 constexpr int kHeaderHeight = 52;
 constexpr int kTabBarHeight = 36;
@@ -123,8 +123,10 @@ enum ControlId : int {
     kIdToggleBirds = 208,
     kIdToggleFish = 209,
     kIdToggleInvFull = 210,
-    kIdToggleUnminedOre = 211,
-    kIdToggleSteal = 212,
+    kIdToggleAutoButcherBirds = 211,
+    kIdToggleAutoOpenBags = 212,
+    kIdToggleUnminedOre = 213,
+    kIdToggleSteal = 214,
     kIdRarity0 = 300, // 300..305
     kIdBtnSweep = 400,
     kIdBtnDump = 401,
@@ -134,14 +136,15 @@ enum ControlId : int {
     kIdToggleAutoSell = 500,
     kIdToggleProtectTools = 501,
     kIdToggleProtectQuest = 502,
-    kIdToggleKeepBestEquip = 503,
-    kIdToggleSellLearnedPapers = 504,
+    kIdToggleProtectCamp = 503,
+    kIdToggleKeepBestEquip = 504,
+    kIdToggleSellLearnedPapers = 505,
     kIdSellDefaultPrev = 510,
     kIdSellDefaultNext = 511,
     kIdSellDefaultRow = 512,
-    kIdSellCatPrevBase = 520, // 520..524
-    kIdSellCatNextBase = 530, // 530..534
-    kIdSellCatRowBase = 540,  // 540..544
+    kIdSellCatPrevBase = 520, // 520..527
+    kIdSellCatNextBase = 530, // 530..537
+    kIdSellCatRowBase = 540,  // 540..547
     kIdBtnSellNow = 560,
     kIdBtnResetSell = 561,
 
@@ -164,21 +167,22 @@ struct LayoutRects {
     RECT range_minus{};
     RECT range_plus{};
     RECT presets[5]{};
-    RECT toggles[13]{};
+    RECT toggles[15]{};
     RECT rarities[6]{};
 
     // Auto-Sell tab rects
     RECT sell_enable_toggle{};
     RECT sell_protect_tools_toggle{};
     RECT sell_protect_quest_toggle{};
+    RECT sell_protect_camp_toggle{};
     RECT sell_keep_best_equip_toggle{};
     RECT sell_learned_papers_toggle{};
     RECT sell_default_row{};
     RECT sell_default_prev{};
     RECT sell_default_next{};
-    RECT sell_cat_row[5]{};
-    RECT sell_cat_prev[5]{};
-    RECT sell_cat_next[5]{};
+    RECT sell_cat_row[8]{};
+    RECT sell_cat_prev[8]{};
+    RECT sell_cat_next[8]{};
     RECT sell_safety_box{};
     RECT sell_stats_box{};
 
@@ -226,22 +230,22 @@ LayoutRects compute_layout() noexcept {
     // Row 0: Full-width master Auto-Loot Enabled toggle
     l.toggles[0] = {kPadX, y, kWinWidth - kPadX, y + 28};
     y += 32;
-    // Rows 1..5: 2-column grid for all 9 loot categories + Inventory Full guard (10 toggles)
+    // Rows 1..6: 2-column grid for all 9 loot categories, Inventory Full guard, and 2 auto-process toggles (12 toggles)
     const int col_gap = 8;
     const int col_w = (kWinWidth - kPadX * 2 - col_gap) / 2;
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 12; ++i) {
         const int row = i / 2;
         const int col = i % 2;
         const int x0 = kPadX + col * (col_w + col_gap);
         const int y0 = y + row * 30;
         l.toggles[1 + i] = {x0, y0, x0 + col_w, y0 + 26};
     }
-    y += 5 * 30;
-    // Row 6: Full-width opt-in Unmined Ore Veins toggle
-    l.toggles[11] = {kPadX, y, kWinWidth - kPadX, y + 28};
+    y += 6 * 30;
+    // Row 7: Full-width opt-in Unmined Ore Veins toggle
+    l.toggles[13] = {kPadX, y, kWinWidth - kPadX, y + 28};
     y += 32;
-    // Row 7: Full-width Allow Stealing warning toggle
-    l.toggles[12] = {kPadX, y, kWinWidth - kPadX, y + 28};
+    // Row 8: Full-width Allow Stealing warning toggle
+    l.toggles[14] = {kPadX, y, kWinWidth - kPadX, y + 28};
     y += 34;
 
     y += 20;
@@ -260,34 +264,37 @@ LayoutRects compute_layout() noexcept {
     l.sell_enable_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 36};
     sy += 40;
 
-    l.sell_protect_tools_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 27};
-    sy += 31;
+    l.sell_protect_tools_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
+    sy += 27;
 
-    l.sell_protect_quest_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 27};
-    sy += 31;
+    l.sell_protect_quest_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
+    sy += 27;
 
-    l.sell_keep_best_equip_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 27};
-    sy += 31;
+    l.sell_protect_camp_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
+    sy += 27;
 
-    l.sell_learned_papers_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 27};
+    l.sell_keep_best_equip_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
+    sy += 27;
+
+    l.sell_learned_papers_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
+    sy += 40;
+
+    l.sell_default_row = {kPadX, sy, kWinWidth - kPadX, sy + 28};
+    l.sell_default_prev = {kWinWidth - kPadX - 178, sy + 3, kWinWidth - kPadX - 152, sy + 25};
+    l.sell_default_next = {kWinWidth - kPadX - 34, sy + 3, kWinWidth - kPadX - 8, sy + 25};
     sy += 44;
 
-    l.sell_default_row = {kPadX, sy, kWinWidth - kPadX, sy + 32};
-    l.sell_default_prev = {kWinWidth - kPadX - 178, sy + 4, kWinWidth - kPadX - 152, sy + 28};
-    l.sell_default_next = {kWinWidth - kPadX - 34, sy + 4, kWinWidth - kPadX - 8, sy + 28};
-    sy += 47;
-
-    for (int i = 0; i < 5; ++i) {
-        l.sell_cat_row[i] = {kPadX, sy, kWinWidth - kPadX, sy + 34};
-        l.sell_cat_prev[i] = {kWinWidth - kPadX - 178, sy + 4, kWinWidth - kPadX - 152, sy + 30};
-        l.sell_cat_next[i] = {kWinWidth - kPadX - 34, sy + 4, kWinWidth - kPadX - 8, sy + 30};
-        sy += 38;
+    for (int i = 0; i < 8; ++i) {
+        l.sell_cat_row[i] = {kPadX, sy, kWinWidth - kPadX, sy + 31};
+        l.sell_cat_prev[i] = {kWinWidth - kPadX - 178, sy + 3, kWinWidth - kPadX - 152, sy + 28};
+        l.sell_cat_next[i] = {kWinWidth - kPadX - 34, sy + 3, kWinWidth - kPadX - 8, sy + 28};
+        sy += 34;
     }
 
     sy += 2;
-    l.sell_safety_box = {kPadX, sy, kWinWidth - kPadX, sy + 64};
-    sy = l.sell_safety_box.bottom + 6;
-    l.sell_stats_box = {kPadX, sy, kWinWidth - kPadX, sy + 32};
+    l.sell_safety_box = {kPadX, sy, kWinWidth - kPadX, sy + 52};
+    sy = l.sell_safety_box.bottom + 5;
+    l.sell_stats_box = {kPadX, sy, kWinWidth - kPadX, sy + 30};
 
     // --- Hotkeys Tab ---
     int hy = content_top;
@@ -330,7 +337,7 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         for (int i = 0; i < 5; ++i) {
             if (pt_in_rect(l.presets[i], x, y)) return kIdPreset0 + i;
         }
-        for (int i = 0; i < 13; ++i) {
+        for (int i = 0; i < 15; ++i) {
             if (pt_in_rect(l.toggles[i], x, y)) return kIdToggleEnabled + i;
         }
         for (int i = 0; i < 6; ++i) {
@@ -342,12 +349,13 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         if (pt_in_rect(l.sell_enable_toggle, x, y)) return kIdToggleAutoSell;
         if (pt_in_rect(l.sell_protect_tools_toggle, x, y)) return kIdToggleProtectTools;
         if (pt_in_rect(l.sell_protect_quest_toggle, x, y)) return kIdToggleProtectQuest;
+        if (pt_in_rect(l.sell_protect_camp_toggle, x, y)) return kIdToggleProtectCamp;
         if (pt_in_rect(l.sell_keep_best_equip_toggle, x, y)) return kIdToggleKeepBestEquip;
         if (pt_in_rect(l.sell_learned_papers_toggle, x, y)) return kIdToggleSellLearnedPapers;
         if (pt_in_rect(l.sell_default_prev, x, y)) return kIdSellDefaultPrev;
         if (pt_in_rect(l.sell_default_next, x, y)) return kIdSellDefaultNext;
         if (pt_in_rect(l.sell_default_row, x, y)) return kIdSellDefaultRow;
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 8; ++i) {
             if (pt_in_rect(l.sell_cat_prev[i], x, y)) return kIdSellCatPrevBase + i;
             if (pt_in_rect(l.sell_cat_next[i], x, y)) return kIdSellCatNextBase + i;
             if (pt_in_rect(l.sell_cat_row[i], x, y)) return kIdSellCatRowBase + i;
@@ -438,8 +446,11 @@ uint8_t* category_rule_ptr(AutoLootConfig& cfg, int idx) noexcept {
         case 0: return &cfg.sell_equipment_below_rarity;
         case 1: return &cfg.sell_edibles_below_rarity;
         case 2: return &cfg.sell_materials_below_rarity;
-        case 3: return &cfg.sell_sockets_below_rarity;
-        case 4: return &cfg.sell_junk_below_rarity;
+        case 3: return &cfg.sell_critters_below_rarity;
+        case 4: return &cfg.sell_fish_below_rarity;
+        case 5: return &cfg.sell_tools_below_rarity;
+        case 6: return &cfg.sell_sockets_below_rarity;
+        case 7: return &cfg.sell_junk_below_rarity;
         default: return nullptr;
     }
 }
@@ -449,8 +460,11 @@ uint8_t category_rule_val(const AutoLootConfig& cfg, int idx) noexcept {
         case 0: return cfg.sell_equipment_below_rarity;
         case 1: return cfg.sell_edibles_below_rarity;
         case 2: return cfg.sell_materials_below_rarity;
-        case 3: return cfg.sell_sockets_below_rarity;
-        case 4: return cfg.sell_junk_below_rarity;
+        case 3: return cfg.sell_critters_below_rarity;
+        case 4: return cfg.sell_fish_below_rarity;
+        case 5: return cfg.sell_tools_below_rarity;
+        case 6: return cfg.sell_sockets_below_rarity;
+        case 7: return cfg.sell_junk_below_rarity;
         default: return kSellRuleUseDefault;
     }
 }
@@ -1048,6 +1062,8 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
                 case kIdToggleBirds: cfg_.loot_birds = !cfg_.loot_birds; break;
                 case kIdToggleFish: cfg_.loot_fish = !cfg_.loot_fish; break;
                 case kIdToggleInvFull: cfg_.stop_when_inventory_full = !cfg_.stop_when_inventory_full; break;
+                case kIdToggleAutoButcherBirds: cfg_.auto_butcher_birds = !cfg_.auto_butcher_birds; break;
+                case kIdToggleAutoOpenBags: cfg_.auto_open_loot_bags = !cfg_.auto_open_loot_bags; break;
                 case kIdToggleUnminedOre: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
                 case kIdToggleSteal: cfg_.allow_stealing = !cfg_.allow_stealing; break;
                 default: break;
@@ -1065,6 +1081,9 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
         } else if (id == kIdToggleProtectQuest) {
             cfg_.protect_active_quest_items = !cfg_.protect_active_quest_items;
             changed = true;
+        } else if (id == kIdToggleProtectCamp) {
+            cfg_.protect_camp_donation_items = !cfg_.protect_camp_donation_items;
+            changed = true;
         } else if (id == kIdToggleKeepBestEquip) {
             cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
             changed = true;
@@ -1075,14 +1094,14 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
             const int delta = (id == kIdSellDefaultPrev) ? -1 : 1;
             cfg_.sell_default_below_rarity = step_default_sell_rule(cfg_.sell_default_below_rarity, delta);
             changed = true;
-        } else if (id >= kIdSellCatPrevBase && id < kIdSellCatPrevBase + 5) {
+        } else if (id >= kIdSellCatPrevBase && id < kIdSellCatPrevBase + 8) {
             uint8_t* ptr = category_rule_ptr(cfg_, id - kIdSellCatPrevBase);
             if (ptr) {
                 *ptr = step_category_sell_rule(*ptr, -1);
                 changed = true;
             }
-        } else if ((id >= kIdSellCatNextBase && id < kIdSellCatNextBase + 5) ||
-                   (id >= kIdSellCatRowBase && id < kIdSellCatRowBase + 5)) {
+        } else if ((id >= kIdSellCatNextBase && id < kIdSellCatNextBase + 8) ||
+                   (id >= kIdSellCatRowBase && id < kIdSellCatRowBase + 8)) {
             const int idx = (id >= kIdSellCatRowBase) ? (id - kIdSellCatRowBase) : (id - kIdSellCatNextBase);
             uint8_t* ptr = category_rule_ptr(cfg_, idx);
             if (ptr) {
@@ -1093,12 +1112,16 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
             cfg_.auto_sell_enabled = false;
             cfg_.protect_tools_and_utility = true;
             cfg_.protect_active_quest_items = true;
+            cfg_.protect_camp_donation_items = false;
             cfg_.keep_best_equipment_per_type = true;
             cfg_.sell_learned_papers = false;
             cfg_.sell_default_below_rarity = kSellBelowOff;
             cfg_.sell_equipment_below_rarity = kSellRuleUseDefault;
             cfg_.sell_edibles_below_rarity = kSellRuleUseDefault;
             cfg_.sell_materials_below_rarity = kSellRuleUseDefault;
+            cfg_.sell_critters_below_rarity = kSellRuleUseDefault;
+            cfg_.sell_fish_below_rarity = kSellRuleUseDefault;
+            cfg_.sell_tools_below_rarity = kSellRuleUseDefault;
             cfg_.sell_sockets_below_rarity = kSellBelowOff;
             cfg_.sell_junk_below_rarity = kSellRuleUseDefault;
             changed = true;
@@ -1178,7 +1201,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
         return;
     }
 
-    const int num_rows = (active_tab_ == 0) ? 15 : (active_tab_ == 1 ? 11 : 7);
+    const int num_rows = (active_tab_ == 0) ? 17 : (active_tab_ == 1 ? 15 : 7);
     if (vk == VK_UP) {
         focus_row_ = (focus_row_ + num_rows - 1) % num_rows;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1229,7 +1252,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
             if (focus_row_ == 0 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 cfg_.range_meters = std::clamp(cfg_.range_meters + (vk == VK_RIGHT ? 5.0f : -5.0f), 1.0f, 200.0f);
                 changed = true;
-            } else if (focus_row_ == 14 && (vk == VK_LEFT || vk == VK_RIGHT)) {
+            } else if (focus_row_ == 16 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 if (vk == VK_LEFT && cfg_.min_rarity > 0) {
                     --cfg_.min_rarity;
                     changed = true;
@@ -1237,7 +1260,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                     ++cfg_.min_rarity;
                     changed = true;
                 }
-            } else if (focus_row_ >= 1 && focus_row_ <= 13 && (vk == VK_SPACE || vk == VK_RETURN)) {
+            } else if (focus_row_ >= 1 && focus_row_ <= 15 && (vk == VK_SPACE || vk == VK_RETURN)) {
                 switch (focus_row_ - 1) {
                     case 0: cfg_.enabled = !cfg_.enabled; break;
                     case 1: cfg_.loot_dead_bodies = !cfg_.loot_dead_bodies; break;
@@ -1250,14 +1273,16 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                     case 8: cfg_.loot_birds = !cfg_.loot_birds; break;
                     case 9: cfg_.loot_fish = !cfg_.loot_fish; break;
                     case 10: cfg_.stop_when_inventory_full = !cfg_.stop_when_inventory_full; break;
-                    case 11: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
-                    case 12: cfg_.allow_stealing = !cfg_.allow_stealing; break;
+                    case 11: cfg_.auto_butcher_birds = !cfg_.auto_butcher_birds; break;
+                    case 12: cfg_.auto_open_loot_bags = !cfg_.auto_open_loot_bags; break;
+                    case 13: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
+                    case 14: cfg_.allow_stealing = !cfg_.allow_stealing; break;
                     default: break;
                 }
                 changed = true;
             }
         } else {
-            // Auto-Sell rows: 0=Enable, 1=Tools, 2=Active Quest Items, 3=Keep Best Gear, 4=Sell Learned Papers, 5=Default Rule, 6..10=Categories
+            // Auto-Sell rows: 0=Enable, 1=Tools, 2=Active Quest Items, 3=Camp Donations, 4=Keep Best Gear, 5=Sell Learned Papers, 6=Default Rule, 7..14=Categories
             if (focus_row_ == 0 && (vk == VK_SPACE || vk == VK_RETURN)) {
                 cfg_.auto_sell_enabled = !cfg_.auto_sell_enabled;
                 changed = true;
@@ -1268,18 +1293,21 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                 cfg_.protect_active_quest_items = !cfg_.protect_active_quest_items;
                 changed = true;
             } else if (focus_row_ == 3 && (vk == VK_SPACE || vk == VK_RETURN)) {
-                cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
+                cfg_.protect_camp_donation_items = !cfg_.protect_camp_donation_items;
                 changed = true;
             } else if (focus_row_ == 4 && (vk == VK_SPACE || vk == VK_RETURN)) {
+                cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
+                changed = true;
+            } else if (focus_row_ == 5 && (vk == VK_SPACE || vk == VK_RETURN)) {
                 cfg_.sell_learned_papers = !cfg_.sell_learned_papers;
                 changed = true;
-            } else if (focus_row_ == 5 && (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_SPACE || vk == VK_RETURN)) {
+            } else if (focus_row_ == 6 && (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_SPACE || vk == VK_RETURN)) {
                 cfg_.sell_default_below_rarity =
                     step_default_sell_rule(cfg_.sell_default_below_rarity, vk == VK_LEFT ? -1 : 1);
                 changed = true;
-            } else if (focus_row_ >= 6 && focus_row_ <= 10 &&
+            } else if (focus_row_ >= 7 && focus_row_ <= 14 &&
                        (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_SPACE || vk == VK_RETURN)) {
-                uint8_t* ptr = category_rule_ptr(cfg_, focus_row_ - 6);
+                uint8_t* ptr = category_rule_ptr(cfg_, focus_row_ - 7);
                 if (ptr) {
                     *ptr = step_category_sell_rule(*ptr, vk == VK_LEFT ? -1 : 1);
                     changed = true;
@@ -1468,7 +1496,7 @@ void OverlayMenu::paint(HWND hwnd) {
             bool warn_when_on;
         };
         const std::wstring toggle_lbl0 = format_label_with_hotkey(tr.toggle_labels[0], cfg.hotkey_toggle, cfg.ui_language);
-        const ToggleRow rows[13] = {
+        const ToggleRow rows[15] = {
             {toggle_lbl0.c_str(), cfg.enabled, false},
             {tr.toggle_labels[1].c_str(), cfg.loot_dead_bodies, false},
             {tr.toggle_labels[2].c_str(), cfg.loot_ground_items, false},
@@ -1480,12 +1508,14 @@ void OverlayMenu::paint(HWND hwnd) {
             {tr.toggle_labels[8].c_str(), cfg.loot_birds, false},
             {tr.toggle_labels[9].c_str(), cfg.loot_fish, false},
             {tr.toggle_labels[10].c_str(), cfg.stop_when_inventory_full, false},
-            {tr.toggle_labels[11].c_str(), cfg.loot_unmined_ore_veins, false},
-            {tr.toggle_labels[12].c_str(), cfg.allow_stealing, true},
+            {tr.toggle_labels[11].c_str(), cfg.auto_butcher_birds, false},
+            {tr.toggle_labels[12].c_str(), cfg.auto_open_loot_bags, false},
+            {tr.toggle_labels[13].c_str(), cfg.loot_unmined_ore_veins, false},
+            {tr.toggle_labels[14].c_str(), cfg.allow_stealing, true},
         };
 
-        for (int i = 0; i < 13; ++i) {
-            const bool compact = (i >= 1 && i <= 10);
+        for (int i = 0; i < 15; ++i) {
+            const bool compact = (i >= 1 && i <= 12);
             const bool hov = (hover_id_ == kIdToggleEnabled + i);
             const bool foc = (focus_row_ == i + 1);
             draw_round_box(mem_dc, l.toggles[i], hov ? kColCardHover : kColCard, foc ? kColAccent : kColBorder, 6);
@@ -1511,7 +1541,7 @@ void OverlayMenu::paint(HWND hwnd) {
         }
 
         SelectObject(mem_dc, font_section_);
-        SetTextColor(mem_dc, focus_row_ == 14 ? kColAccent : kColMuted);
+        SetTextColor(mem_dc, focus_row_ == 16 ? kColAccent : kColMuted);
         RECT rar_hdr{kPadX, l.rarities[0].top - 19, kWinWidth - kPadX, l.rarities[0].top - 3};
         DrawTextW(mem_dc, tr.sec_min_rarity.c_str(), -1, &rar_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 
@@ -1572,14 +1602,15 @@ void OverlayMenu::paint(HWND hwnd) {
             bool on;
             bool warn_when_off;
         };
-        const SellGuardRow guard_rows[4] = {
+        const SellGuardRow guard_rows[5] = {
             {l.sell_protect_tools_toggle, kIdToggleProtectTools, 1, tr.sell_protect_tools.c_str(), cfg.protect_tools_and_utility, true},
             {l.sell_protect_quest_toggle, kIdToggleProtectQuest, 2, tr.sell_protect_quest.c_str(),
                 cfg.protect_active_quest_items && st.quest_guard_supported, true},
-            {l.sell_keep_best_equip_toggle, kIdToggleKeepBestEquip, 3, tr.sell_keep_best_equip.c_str(), cfg.keep_best_equipment_per_type, true},
-            {l.sell_learned_papers_toggle, kIdToggleSellLearnedPapers, 4, tr.sell_learned_papers.c_str(), cfg.sell_learned_papers, false},
+            {l.sell_protect_camp_toggle, kIdToggleProtectCamp, 3, tr.sell_protect_camp.c_str(), cfg.protect_camp_donation_items, false},
+            {l.sell_keep_best_equip_toggle, kIdToggleKeepBestEquip, 4, tr.sell_keep_best_equip.c_str(), cfg.keep_best_equipment_per_type, true},
+            {l.sell_learned_papers_toggle, kIdToggleSellLearnedPapers, 5, tr.sell_learned_papers.c_str(), cfg.sell_learned_papers, false},
         };
-        SelectObject(mem_dc, font_body_);
+        SelectObject(mem_dc, font_small_);
         for (const auto& gr : guard_rows) {
             const bool hov = (hover_id_ == gr.id);
             const bool quest_unavail = (gr.id == kIdToggleProtectQuest && cfg.protect_active_quest_items && !st.quest_guard_supported);
@@ -1606,7 +1637,7 @@ void OverlayMenu::paint(HWND hwnd) {
 
         const bool def_hov = (hover_id_ == kIdSellDefaultRow);
         draw_round_box(mem_dc, l.sell_default_row, def_hov ? kColCardHover : kColCard,
-            focus_row_ == 5 ? kColAccent : kColBorder, 6);
+            focus_row_ == 6 ? kColAccent : kColBorder, 6);
         SelectObject(mem_dc, font_body_);
         SetTextColor(mem_dc, kColText);
         RECT def_lbl{l.sell_default_row.left + 12, l.sell_default_row.top, l.sell_default_prev.left - 8, l.sell_default_row.bottom};
@@ -1631,7 +1662,7 @@ void OverlayMenu::paint(HWND hwnd) {
         RECT cat_hdr{kPadX, l.sell_cat_row[0].top - 16, kWinWidth - kPadX, l.sell_cat_row[0].top - 2};
         DrawTextW(mem_dc, tr.sec_cat_overrides.c_str(), -1, &cat_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 8; ++i) {
             const uint8_t raw_rule = category_rule_val(cfg, i);
             const bool is_inherit = (raw_rule == kSellRuleUseDefault);
             const uint8_t eff_rule = is_inherit ? cfg.sell_default_below_rarity : raw_rule;
@@ -1639,7 +1670,7 @@ void OverlayMenu::paint(HWND hwnd) {
             const bool rhov = (hover_id_ == kIdSellCatRowBase + i);
 
             draw_round_box(mem_dc, l.sell_cat_row[i], rhov ? kColCardHover : kColCard,
-                focus_row_ == (i + 6) ? kColAccent : kColBorder, 6);
+                focus_row_ == (i + 7) ? kColAccent : kColBorder, 6);
 
             SelectObject(mem_dc, font_body_);
             SetTextColor(mem_dc, kColText);

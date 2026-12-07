@@ -23,7 +23,7 @@ struct UiStrings {
     // Auto-Loot tab
     std::wstring range_fmt;
     std::wstring sec_loot_types;
-    std::array<std::wstring, 13> toggle_labels;
+    std::array<std::wstring, 15> toggle_labels;
     std::wstring sec_min_rarity;
     std::array<std::wstring, 6> rarity_names;
     std::wstring rarity_hint;
@@ -36,13 +36,14 @@ struct UiStrings {
     std::wstring sell_enable_sub_unavail;
     std::wstring sell_protect_tools;
     std::wstring sell_protect_quest;
+    std::wstring sell_protect_camp;
     std::wstring sell_keep_best_equip;
     std::wstring sell_learned_papers;
     std::wstring sec_default_sell;
     std::wstring default_sell_label;
     std::wstring sec_cat_overrides;
-    std::array<std::wstring, 5> cat_titles;
-    std::array<std::wstring, 5> cat_subtitles;
+    std::array<std::wstring, 8> cat_titles;
+    std::array<std::wstring, 8> cat_subtitles;
     std::array<std::wstring, 7> sell_rules;
     std::wstring sell_def_fmt;
     std::wstring sec_protected;

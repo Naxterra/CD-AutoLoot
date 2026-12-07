@@ -51,6 +51,39 @@ NaxServerSellPayload make_server_sell_payload(uint16_t slot_no, uint16_t item_ke
     return p;
 }
 
+NaxServerUseBoxPayload make_server_use_box_payload(uint16_t slot_no, uint16_t item_key, uint32_t item_use_idx,
+    uint8_t flags) noexcept {
+    NaxServerUseBoxPayload p{};
+    p.magic = kNaxServerUseBoxMagic;
+    p.slot_no = slot_no;
+    p.item_key = item_key;
+    p.item_use_idx = item_use_idx;
+    p.flags = flags;
+    return p;
+}
+
+bool is_camp_donation_currency_idx(uint16_t currency_idx) noexcept {
+    return currency_idx >= kCurrencyCampMoney && currency_idx <= kCurrencyCampWeapon;
+}
+
+bool is_auto_open_loot_bag_item(uint8_t item_type, uint16_t category_idx, bool has_single_rb, bool has_all_rb) noexcept {
+    if (!has_single_rb && !has_all_rb) {
+        return false;
+    }
+    if (item_type == kItemTypePackage) {
+        // All 8 Copper/Silver Coin Packs (cat=151) and 6 Ammo Packs (cat=53).
+        return category_idx == kItemCategoryConsumables || category_idx == kItemCategoryArrows;
+    }
+    if (item_type == kItemTypeMaterial) {
+        // Require paired single+all RandomBox entries in Category_Materials (192), which strictly matches
+        // the 11 Collection_Prop_Chest_* satchels/small bags and 3 Item_AbyssArtifact_Chest_* containers
+        // while excluding single-use Collection_Prop_Dyewater_* bottles, Wood_Branch_* sticks, and
+        // Inventory_Expansion_Sellable_* (cat=203).
+        return category_idx == kItemCategoryMaterials && has_single_rb && has_all_rb;
+    }
+    return false;
+}
+
 bool is_fish_item_type(uint8_t item_type) noexcept {
     return item_type == kItemTypeFish;
 }
@@ -345,22 +378,31 @@ AutoSellCategory classify_item_sell_category(uint8_t item_type) noexcept {
         case 0x29: // Potion
             return AutoSellCategory::Edibles;
 
-        // Materials, Critters, Fish, Ammo & Field Tools
-        case 0x00: // Ammo
+        // Crafting & Refining Materials
+        case 0x1F: // Material
+            return AutoSellCategory::Materials;
+
+        // Live Critters (Amphibians, Animals/Birds, Insects)
         case 0x01: // Amphibians
         case 0x02: // Animal
+        case 0x1A: // Insect
+            return AutoSellCategory::Critters;
+
+        // Fish
         case 0x10: // Fish
+            return AutoSellCategory::Fish;
+
+        // Tools, Ammo & Utility Consumables
+        case 0x00: // Ammo
         case 0x11: // FishingRod
         case 0x17: // HandBomb
-        case 0x1A: // Insect
         case 0x1C: // Lure
-        case 0x1F: // Material
-        case 0x39: // Throw
+        case 0x39: // Throw (Lanterns)
         case 0x3A: // Tool
         case 0x3B: // Torch
         case 0x59: // NetFishingRod
         case 0x61: // Grenade
-            return AutoSellCategory::Materials;
+            return AutoSellCategory::ToolsUtility;
 
         // Sockets & Jewels (eItemType 0x4A: all 209 socket crystals are Common rarity 0, separated from JunkValuables)
         case 0x4A: // Jewel
@@ -384,6 +426,9 @@ uint8_t resolve_sell_threshold(AutoSellCategory cat, const AutoLootConfig& cfg) 
         case AutoSellCategory::Equipment: rule = cfg.sell_equipment_below_rarity; break;
         case AutoSellCategory::Edibles: rule = cfg.sell_edibles_below_rarity; break;
         case AutoSellCategory::Materials: rule = cfg.sell_materials_below_rarity; break;
+        case AutoSellCategory::Critters: rule = cfg.sell_critters_below_rarity; break;
+        case AutoSellCategory::Fish: rule = cfg.sell_fish_below_rarity; break;
+        case AutoSellCategory::ToolsUtility: rule = cfg.sell_tools_below_rarity; break;
         case AutoSellCategory::Sockets: rule = cfg.sell_sockets_below_rarity; break;
         case AutoSellCategory::JunkValuables: rule = cfg.sell_junk_below_rarity; break;
         case AutoSellCategory::Protected:
@@ -522,6 +567,9 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
         }
     }
     if (cfg.protect_active_quest_items && item.needed_by_active_quest) {
+        return false;
+    }
+    if (cfg.protect_camp_donation_items && item.is_camp_donatable) {
         return false;
     }
     if (cfg.keep_best_equipment_per_type && item.is_best_of_equip_type) {
@@ -808,6 +856,123 @@ void SellScheduler::prune_expired(uint64_t now_ms, uint32_t base_cooldown_ms) {
 }
 
 void SellScheduler::clear() {
+    last_attempt_.clear();
+}
+
+UseBoxKind classify_use_box_candidate(
+    const UseBoxCandidate& item,
+    const AutoLootConfig& cfg,
+    uint32_t& out_use_idx,
+    bool& out_open_all) noexcept {
+    out_use_idx = kInvalidItemUseIdx;
+    out_open_all = false;
+    if (item.slot_no == 0xFFFFu || item.item_key == 0xFFFFu || item.count <= 0) {
+        return UseBoxKind::None;
+    }
+    if (!item.static_info_resolved || item.locked) {
+        return UseBoxKind::None;
+    }
+    if (cfg.protect_active_quest_items && item.needed_by_active_quest) {
+        return UseBoxKind::None;
+    }
+    const bool has_single = (item.rb_use_single_idx != kInvalidItemUseIdx);
+    const bool has_all = (item.rb_use_all_idx != kInvalidItemUseIdx);
+    if (!has_single && !has_all) {
+        return UseBoxKind::None;
+    }
+    if (cfg.auto_butcher_birds && item.is_bird_item && item.item_type == kItemTypeAnimal) {
+        if (has_all) {
+            out_use_idx = item.rb_use_all_idx;
+            out_open_all = true;
+        } else {
+            out_use_idx = item.rb_use_single_idx;
+            out_open_all = false;
+        }
+        return UseBoxKind::Bird;
+    }
+    if (cfg.auto_open_loot_bags &&
+        is_auto_open_loot_bag_item(item.item_type, item.category_idx, has_single, has_all)) {
+        if (has_all) {
+            out_use_idx = item.rb_use_all_idx;
+            out_open_all = true;
+        } else {
+            out_use_idx = item.rb_use_single_idx;
+            out_open_all = false;
+        }
+        return UseBoxKind::LootBag;
+    }
+    return UseBoxKind::None;
+}
+
+uint64_t UseBoxScheduler::make_key(uint16_t slot_no, uint16_t item_key) noexcept {
+    return (static_cast<uint64_t>(slot_no) << 16) | static_cast<uint64_t>(item_key);
+}
+
+std::vector<UseBoxScheduler::PlannedUseBox> UseBoxScheduler::select_uses(
+    const std::vector<UseBoxCandidate>& items,
+    const AutoLootConfig& cfg,
+    uint64_t now_ms,
+    uint32_t max_uses_per_tick,
+    uint32_t min_retry_ms) {
+    std::vector<PlannedUseBox> planned;
+    if (max_uses_per_tick == 0 || (!cfg.auto_butcher_birds && !cfg.auto_open_loot_bags)) {
+        return planned;
+    }
+    planned.reserve(max_uses_per_tick);
+    std::unordered_set<uint16_t> seen_slots;
+    seen_slots.reserve(max_uses_per_tick * 2);
+
+    for (const auto& item : items) {
+        if (planned.size() >= max_uses_per_tick) {
+            break;
+        }
+        uint32_t use_idx = kInvalidItemUseIdx;
+        bool open_all = false;
+        const UseBoxKind kind = classify_use_box_candidate(item, cfg, use_idx, open_all);
+        if (kind == UseBoxKind::None || use_idx == kInvalidItemUseIdx) {
+            continue;
+        }
+        if (!seen_slots.insert(item.slot_no).second) {
+            continue;
+        }
+        const uint64_t k = make_key(item.slot_no, item.item_key);
+        const auto it = last_attempt_.find(k);
+        if (it != last_attempt_.end()) {
+            const uint32_t eff_cd = (it->second.min_cooldown_ms > min_retry_ms)
+                ? it->second.min_cooldown_ms
+                : min_retry_ms;
+            if (now_ms < it->second.last_ms || (now_ms - it->second.last_ms) < eff_cd) {
+                continue;
+            }
+        }
+        planned.push_back(PlannedUseBox{item.slot_no, item.item_key, item.count, use_idx, open_all, kind});
+    }
+    return planned;
+}
+
+void UseBoxScheduler::record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms) {
+    last_attempt_[make_key(slot_no, item_key)] = CooldownEntry{now_ms, 0u};
+}
+
+void UseBoxScheduler::record_backoff(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint32_t backoff_ms) {
+    last_attempt_[make_key(slot_no, item_key)] = CooldownEntry{now_ms, backoff_ms};
+}
+
+void UseBoxScheduler::prune_expired(uint64_t now_ms, uint32_t base_cooldown_ms) {
+    for (auto it = last_attempt_.begin(); it != last_attempt_.end(); ) {
+        const uint32_t eff_cd = (it->second.min_cooldown_ms > base_cooldown_ms)
+            ? it->second.min_cooldown_ms
+            : base_cooldown_ms;
+        const uint64_t expiry = static_cast<uint64_t>(eff_cd) * 4ULL;
+        if (now_ms > it->second.last_ms && (now_ms - it->second.last_ms) > expiry) {
+            it = last_attempt_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void UseBoxScheduler::clear() {
     last_attempt_.clear();
 }
 

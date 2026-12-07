@@ -86,7 +86,17 @@ using FnActorUnlock = void(__fastcall*)(void* lock_obj, uint8_t is_read_lock);
 using FnHasLootableDrop = uint8_t(__fastcall*)(void* loot_comp, uint8_t mode, const void* filter_12);
 using FnServerTimerInvoke = uint32_t*(__fastcall*)(void* handler, uint32_t* out_err, const void* ctx);
 using FnLookupByU16 = void*(__fastcall*)(void* mgr, uint16_t key);
+using FnLookupByU32 = void*(__fastcall*)(void* mgr, uint32_t key);
 using FnGetArrayPtr = void*(__fastcall*)(void* info);
+using FnServerUseRandomBox = uint32_t*(__fastcall*)(
+    void* server_inv_comp,
+    uint32_t* out_err,
+    uint16_t item_key,
+    uint32_t item_use_idx,
+    uint16_t bag_type,
+    uint64_t item_uid,
+    uint16_t slot_no,
+    int64_t use_count);
 
 // Auto-Sell native engine function signatures (all verified in CrimsonDesert.exe)
 using FnGetActorRegionKey = void(__fastcall*)(void* transform_comp, uint16_t* out_region_key);
@@ -229,6 +239,16 @@ struct ServerSellOutcome {
     bool executed = false;
 };
 
+struct ServerUseBoxOutcome {
+    uint16_t slot_no = 0xFFFFu;
+    uint16_t item_key = 0xFFFFu;
+    uint32_t item_use_idx = kInvalidItemUseIdx;
+    int64_t count = 0;
+    UseBoxKind kind = UseBoxKind::None;
+    uint32_t error_code = 0;
+    bool executed = false;
+};
+
 constexpr size_t kMaxServerFeedbackFailures = 256;
 
 struct ServerFeedbackState {
@@ -246,6 +266,11 @@ struct ServerFeedbackState {
     uint16_t last_sell_store_key = 0xFFFFu;
     ServerSellOutcome sell_failures[kMaxServerFeedbackFailures] = {};
     size_t sell_failure_count = 0;
+
+    uint32_t ok_butchered_birds = 0;
+    uint32_t ok_opened_bags = 0;
+    ServerUseBoxOutcome use_box_failures[kMaxServerFeedbackFailures] = {};
+    size_t use_box_failure_count = 0;
 };
 
 ResolvedSymbols g_server_syms{};
@@ -724,6 +749,45 @@ bool seh_read_mission_entry_key(const MissionMgrView& view, uint32_t idx, uint32
         out_key = *reinterpret_cast<const uint32_t*>(e + 0x00);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_read_tribe_is_bird(void** g_tribe_mgr, uint16_t tribe_idx, bool& out_is_bird) noexcept {
+    out_is_bird = false;
+    __try {
+        if (!g_tribe_mgr || tribe_idx == 0xFFFFu) return false;
+        const auto* mgr = reinterpret_cast<const uint8_t*>(*g_tribe_mgr);
+        if (!mgr) return false;
+        const auto* arr = *reinterpret_cast<const uint8_t* const*>(mgr + 0x18);
+        const uint32_t cnt = *reinterpret_cast<const uint32_t*>(mgr + 0x20);
+        if (!arr || tribe_idx >= cnt) return false;
+        const uint8_t* e = arr + static_cast<size_t>(tribe_idx) * 0x30u;
+        const auto* info = *reinterpret_cast<const uint8_t* const*>(e + 0x20);
+        if (!info) return false;
+        out_is_bird = (info[0x15] != 0u);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_is_bird = false;
+        return false;
+    }
+}
+
+bool seh_read_char_push_item_and_tribe(const MissionMgrView& chars, uint32_t idx,
+    uint16_t& out_push_item_key, uint16_t& out_tribe_idx) noexcept {
+    out_push_item_key = 0xFFFFu;
+    out_tribe_idx = 0xFFFFu;
+    if (!chars.arr || idx >= chars.count) return false;
+    __try {
+        const uint8_t* e = chars.arr + static_cast<size_t>(idx) * 0x30u;
+        const auto* info = *reinterpret_cast<const uint8_t* const*>(e + 0x20);
+        if (!info) return false;
+        out_push_item_key = *reinterpret_cast<const uint16_t*>(info + 0x70);
+        out_tribe_idx = *reinterpret_cast<const uint16_t*>(info + 0x74);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_push_item_key = 0xFFFFu;
+        out_tribe_idx = 0xFFFFu;
         return false;
     }
 }
@@ -1617,11 +1681,73 @@ constexpr size_t kInspectDataEntryStride = 0x68u;
 constexpr size_t kInspectDataKnowledgeOffset = 0x1Au;
 constexpr uint32_t kMaxSaneInspectPages = 128u;
 
+bool seh_item_static_has_camp_donation_currency(const uint8_t* item_static) noexcept {
+    if (!item_static) {
+        return false;
+    }
+    const auto* cur_arr = *reinterpret_cast<const uint8_t* const*>(item_static + 0x198);
+    const uint32_t cur_cnt = *reinterpret_cast<const uint32_t*>(item_static + 0x1A0);
+    if (!cur_arr || cur_cnt == 0u || cur_cnt > 32u) {
+        return false;
+    }
+    for (uint32_t i = 0; i < cur_cnt; ++i) {
+        const uint16_t currency_idx = *reinterpret_cast<const uint16_t*>(cur_arr + static_cast<size_t>(i) * 0x18u);
+        if (is_camp_donation_currency_idx(currency_idx)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void seh_read_item_random_box_uses(const ResolvedSymbols& syms, const uint8_t* item_static,
+    uint32_t& out_single_idx, uint32_t& out_all_idx) noexcept {
+    out_single_idx = kInvalidItemUseIdx;
+    out_all_idx = kInvalidItemUseIdx;
+    if (!item_static || !syms.g_item_use_info_mgr || !syms.fn_lookup_item_use_info) {
+        return;
+    }
+    void* uim = *syms.g_item_use_info_mgr;
+    if (!uim) {
+        return;
+    }
+    const auto* use_hdr = *reinterpret_cast<const uint8_t* const*>(item_static + 0x108);
+    if (!use_hdr) {
+        return;
+    }
+    const auto* use_arr = *reinterpret_cast<const uint32_t* const*>(use_hdr + 0x00);
+    const uint32_t use_cnt = *reinterpret_cast<const uint32_t*>(use_hdr + 0x08);
+    if (!use_arr || use_cnt == 0u || use_cnt > 32u) {
+        return;
+    }
+    auto lookup_use = reinterpret_cast<FnLookupByU32>(syms.fn_lookup_item_use_info);
+    for (uint32_t i = 0; i < use_cnt; ++i) {
+        const uint32_t uidx = use_arr[i];
+        const auto* uinfo = reinterpret_cast<const uint8_t*>(lookup_use(uim, uidx));
+        if (!uinfo) {
+            continue;
+        }
+        const auto* udata = *reinterpret_cast<const uint8_t* const*>(uinfo + 0x10);
+        if (!udata || udata[0x18] != kItemUseDataTypeRandomBox) {
+            continue;
+        }
+        if (udata[0x40] != 0u) {
+            if (out_all_idx == kInvalidItemUseIdx) {
+                out_all_idx = uidx;
+            }
+        } else {
+            if (out_single_idx == kInvalidItemUseIdx) {
+                out_single_idx = uidx;
+            }
+        }
+    }
+}
+
 bool seh_lookup_item_static(const ResolvedSymbols& syms, uint16_t item_key,
     uint8_t& out_rarity, uint8_t& out_item_type, uint16_t& out_category_idx,
     uint16_t* out_knowledge_idxs, uint8_t max_knowledge_idxs, uint8_t& out_knowledge_count,
     bool& out_knowledge_overflow, bool& out_is_housing_only, bool& out_is_furniture,
-    bool& out_unsellable, bool& out_has_sell_currency, bool& out_used_fallback) noexcept {
+    bool& out_unsellable, bool& out_has_sell_currency, bool& out_is_camp_donatable,
+    uint32_t& out_rb_single_idx, uint32_t& out_rb_all_idx, bool& out_used_fallback) noexcept {
     out_rarity = kMinRarityAll;
     out_item_type = 0xFFu;
     out_category_idx = 0xFFFFu;
@@ -1631,6 +1757,9 @@ bool seh_lookup_item_static(const ResolvedSymbols& syms, uint16_t item_key,
     out_is_furniture = false;
     out_unsellable = true;
     out_has_sell_currency = false;
+    out_is_camp_donatable = false;
+    out_rb_single_idx = kInvalidItemUseIdx;
+    out_rb_all_idx = kInvalidItemUseIdx;
     out_used_fallback = false;
     __try {
         if (!syms.g_item_static_info_mgr || !syms.fn_lookup_item_static_info || item_key == 0xFFFFu) {
@@ -1700,6 +1829,8 @@ bool seh_lookup_item_static(const ResolvedSymbols& syms, uint16_t item_key,
         out_unsellable = (info[0x22] != 0);
         const uint32_t currency_count = *reinterpret_cast<const uint32_t*>(info + 0x1A0);
         out_has_sell_currency = (currency_count > 0 && currency_count <= 32);
+        out_is_camp_donatable = seh_item_static_has_camp_donation_currency(info);
+        seh_read_item_random_box_uses(syms, info, out_rb_single_idx, out_rb_all_idx);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         out_rarity = kMinRarityAll;
@@ -1711,6 +1842,9 @@ bool seh_lookup_item_static(const ResolvedSymbols& syms, uint16_t item_key,
         out_is_furniture = false;
         out_unsellable = true;
         out_has_sell_currency = false;
+        out_is_camp_donatable = false;
+        out_rb_single_idx = kInvalidItemUseIdx;
+        out_rb_all_idx = kInvalidItemUseIdx;
         out_used_fallback = false;
         return false;
     }
@@ -2532,6 +2666,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         const auto* item_static = reinterpret_cast<const uint8_t*>(lookup_item(item_mgr, live_key));
         const bool protect_tools = (req.flags & kServerSellFlagProtectTools) != 0;
         const bool sell_learned_papers = (req.flags & kServerSellFlagSellLearnedPapers) != 0;
+        const bool protect_camp_donation = (req.flags & kServerSellFlagProtectCampDonation) != 0;
         bool has_other_tool_copy = false;
         if (item_static && protect_tools && is_deduplicable_tool_item(item_static[0x38], live_key) &&
             main_bag_items && main_bag_count > 0) {
@@ -2593,6 +2728,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         }
         if (!item_static || item_static[0x22] != 0 ||
             *reinterpret_cast<const uint32_t*>(item_static + 0x1A0) == 0 ||
+            (protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
             !is_server_sell_category_allowed(item_static[0x38], live_category_idx, live_has_kn_link, sell_learned_papers, live_kn_learned) ||
             !is_server_tool_sell_allowed(item_static[0x38], live_key, protect_tools, has_other_tool_copy)) {
             out.fail_code = 0xE000010Cu;
@@ -2770,6 +2906,129 @@ void execute_server_sell_task(const ResolvedSymbols& syms, void* self_player,
 
     seh_do_server_sell_exchange(syms, self_player, tx_scope, req, pricing, out);
     seh_end_server_tx(tx_scope);
+}
+
+void seh_execute_server_use_box(const ResolvedSymbols& syms, void* self_player,
+    const NaxServerUseBoxPayload& req, ServerUseBoxOutcome& out) noexcept {
+    out = ServerUseBoxOutcome{};
+    out.slot_no = req.slot_no;
+    out.item_key = req.item_key;
+    out.item_use_idx = req.item_use_idx;
+    if ((req.flags & kServerUseBoxFlagIsBird) != 0u) {
+        out.kind = UseBoxKind::Bird;
+    } else if ((req.flags & kServerUseBoxFlagIsLootBag) != 0u) {
+        out.kind = UseBoxKind::LootBag;
+    }
+
+    __try {
+        if (!syms.can_use_random_box() || !self_player ||
+            req.slot_no == 0xFFFFu || req.item_key == 0xFFFFu || req.item_use_idx == kInvalidItemUseIdx) {
+            out.error_code = 0xE0000201u;
+            return;
+        }
+        auto fn_get_inv = reinterpret_cast<FnGetInvComp>(syms.fn_get_inv_comp);
+        void* inv_comp_ptr = fn_get_inv(self_player);
+        const auto* inv_comp = reinterpret_cast<const uint8_t*>(inv_comp_ptr);
+        if (!inv_comp) {
+            out.error_code = 0xE0000202u;
+            return;
+        }
+        const auto* bags = *reinterpret_cast<const uint8_t* const* const*>(inv_comp + 0x18);
+        const uint32_t bag_count = *reinterpret_cast<const uint32_t*>(inv_comp + 0x20);
+        if (!bags || bag_count == 0u || bag_count > kMaxInventoryBags) {
+            out.error_code = 0xE0000203u;
+            return;
+        }
+        const uint8_t* item_ptr = nullptr;
+        for (uint32_t i = 0; i < bag_count; ++i) {
+            const uint8_t* bag = bags[i];
+            if (!bag) continue;
+            if (*reinterpret_cast<const uint16_t*>(bag + 0x10) != kBagTypeMainInventory) continue;
+            const auto* items = *reinterpret_cast<const uint8_t* const*>(bag + 0x00);
+            const uint32_t array_count = *reinterpret_cast<const uint32_t*>(bag + 0x08);
+            if (!items || req.slot_no >= array_count || array_count > kMaxSaneInventorySlots) {
+                out.error_code = 0xE0000204u;
+                return;
+            }
+            item_ptr = items + static_cast<size_t>(req.slot_no) * kItemStructSize;
+            break;
+        }
+        if (!item_ptr) {
+            out.error_code = 0xE0000205u;
+            return;
+        }
+
+        const uint64_t live_uid = *reinterpret_cast<const uint64_t*>(item_ptr + 0x00);
+        const uint16_t live_key = *reinterpret_cast<const uint16_t*>(item_ptr + 0x08);
+        const int64_t live_count = *reinterpret_cast<const int64_t*>(item_ptr + 0x10);
+        const uint8_t live_locked = item_ptr[0xA1];
+        if (live_key != req.item_key || live_count <= 0 || live_locked != 0u) {
+            out.error_code = 0xE0000206u;
+            return;
+        }
+
+        // Re-verify ItemStaticInfo and RandomBox ItemUseInfo on the server shard (defense in depth).
+        void* item_mgr = *syms.g_item_static_info_mgr;
+        void* uim = *syms.g_item_use_info_mgr;
+        if (!item_mgr || !uim) {
+            out.error_code = 0xE0000207u;
+            return;
+        }
+        auto lookup_item = reinterpret_cast<FnLookupByU16>(syms.fn_lookup_item_static_info);
+        const auto* item_static = reinterpret_cast<const uint8_t*>(lookup_item(item_mgr, live_key));
+        if (!item_static) {
+            out.error_code = 0xE0000208u;
+            return;
+        }
+        const uint8_t live_type = item_static[0x38];
+        const uint16_t live_cat = *reinterpret_cast<const uint16_t*>(item_static + 0x5A);
+        uint32_t live_single_idx = kInvalidItemUseIdx;
+        uint32_t live_all_idx = kInvalidItemUseIdx;
+        seh_read_item_random_box_uses(syms, item_static, live_single_idx, live_all_idx);
+        const bool has_single = (live_single_idx != kInvalidItemUseIdx);
+        const bool has_all = (live_all_idx != kInvalidItemUseIdx);
+
+        if (out.kind == UseBoxKind::Bird) {
+            if (live_type != kItemTypeAnimal || (!has_single && !has_all)) {
+                out.error_code = 0xE0000209u;
+                return;
+            }
+        } else if (out.kind == UseBoxKind::LootBag) {
+            if (!is_auto_open_loot_bag_item(live_type, live_cat, has_single, has_all)) {
+                out.error_code = 0xE0000209u;
+                return;
+            }
+        } else {
+            out.error_code = 0xE0000209u;
+            return;
+        }
+
+        if (req.item_use_idx != live_single_idx && req.item_use_idx != live_all_idx) {
+            out.error_code = 0xE000020Au;
+            return;
+        }
+        const bool use_open_all = ((req.flags & kServerUseBoxFlagOpenAll) != 0u) && (req.item_use_idx == live_all_idx);
+        const int64_t use_count = use_open_all ? live_count : 1LL;
+        out.count = use_count;
+
+        uint64_t err_buf[2] = {0, 0};
+        auto* err_ptr = reinterpret_cast<uint32_t*>(&err_buf[0]);
+        auto fn_use_rb = reinterpret_cast<FnServerUseRandomBox>(syms.fn_server_use_random_box);
+        uint32_t* ret_err = fn_use_rb(
+            inv_comp_ptr,
+            err_ptr,
+            live_key,
+            req.item_use_idx,
+            kBagTypeMainInventory,
+            live_uid,
+            req.slot_no,
+            use_count);
+        out.executed = true;
+        out.error_code = ret_err ? *ret_err : *err_ptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out.executed = false;
+        out.error_code = 0xE000020Bu;
+    }
 }
 
 bool seh_lookup_server_actor_ref(const ResolvedSymbols& syms, uint32_t target_actor_key,
@@ -3054,6 +3313,28 @@ uint32_t* __fastcall nax_server_loot_callback(void* /*handler*/, uint32_t* out_e
             } catch (...) {
             }
         }
+    } else if (magic == kNaxServerUseBoxMagic) {
+        NaxServerUseBoxPayload req{};
+        std::memcpy(&req, payload_bytes, sizeof(req));
+        ServerUseBoxOutcome use_out{};
+        seh_execute_server_use_box(g_server_syms, self_player, req, use_out);
+
+        if (use_out.item_key != 0xFFFFu) {
+            try {
+                auto& fb = server_feedback();
+                std::lock_guard<std::mutex> lock(fb.mutex);
+                if (use_out.executed && use_out.error_code == 0) {
+                    if (use_out.kind == UseBoxKind::Bird) {
+                        ++fb.ok_butchered_birds;
+                    } else if (use_out.kind == UseBoxKind::LootBag) {
+                        ++fb.ok_opened_bags;
+                    }
+                } else if (fb.use_box_failure_count < kMaxServerFeedbackFailures) {
+                    fb.use_box_failures[fb.use_box_failure_count++] = use_out;
+                }
+            } catch (...) {
+            }
+        }
     }
 
     return out_err;
@@ -3211,6 +3492,49 @@ bool seh_dispatch_server_sell(const ResolvedSymbols& syms, uint32_t self_actor_k
         *reinterpret_cast<uint32_t*>(t + 0x30) = 1;
         *reinterpret_cast<uint32_t*>(t + 0x40) = 0;
         *reinterpret_cast<uint64_t*>(t + 0x48) = 0;
+        *reinterpret_cast<uint32_t*>(t + 0x50) = self_actor_key;
+        *reinterpret_cast<uint32_t*>(t + 0x54) = 0;
+        *reinterpret_cast<uint32_t*>(t + 0x58) = self_session_id;
+        *reinterpret_cast<void**>(t + 0x60) = custom_handler;
+        *reinterpret_cast<uint16_t*>(t + 0x68) = static_cast<uint16_t>(sizeof(payload));
+        t[0x78] = 1;
+
+        std::memcpy(payload_buf, &payload, sizeof(payload));
+        post_pkt(server_net, task, custom_handler, 1);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_dispatch_server_use_box(const ResolvedSymbols& syms, uint32_t self_actor_key, uint32_t self_session_id,
+    uint16_t slot_no, uint16_t item_key, uint32_t item_use_idx, uint8_t flags) noexcept {
+    if (!seh_init_nax_server_handler(syms)) {
+        return false;
+    }
+    __try {
+        if (!syms.can_use_random_box() || self_actor_key == 0 || slot_no == 0xFFFFu ||
+            item_key == 0xFFFFu || item_use_idx == kInvalidItemUseIdx) {
+            return false;
+        }
+        void* server_net = *syms.g_server_net;
+        if (!server_net) {
+            return false;
+        }
+        auto alloc_task = reinterpret_cast<FnAllocServerTimerTask>(syms.fn_alloc_server_timer_task);
+        auto post_pkt = reinterpret_cast<FnPostServerTimerPacket>(syms.fn_post_server_timer_packet);
+        void* custom_handler = g_nax_handler_storage;
+        const NaxServerUseBoxPayload payload = make_server_use_box_payload(slot_no, item_key, item_use_idx, flags);
+
+        void* task = alloc_task(nullptr, static_cast<uint32_t>(sizeof(payload)));
+        if (!task) {
+            return false;
+        }
+        auto* t = reinterpret_cast<uint8_t*>(task);
+        void* payload_buf = *reinterpret_cast<void**>(t + 0x70);
+        if (!payload_buf) {
+            return false;
+        }
         *reinterpret_cast<uint32_t*>(t + 0x50) = self_actor_key;
         *reinterpret_cast<uint32_t*>(t + 0x54) = 0;
         *reinterpret_cast<uint32_t*>(t + 0x58) = self_session_id;
@@ -3863,12 +4187,54 @@ bool GameBridge::initialize(uintptr_t module_base) {
         Logger::instance().warn("StageInfoManager AOB did not resolve; nearby untaken quest guard will use direct MissionStaticInfo coordinates only.");
     }
 
+    // 19. ItemUseInfoManager (0x73F7A10) + lookupItemUseInfo (0x737380) for resolving ItemUseData_RandomBox
+    // entries used by Auto-Butcher Birds and Auto-Open Satchels/Bags.
+    const auto pat_use_mgr = parse_aob(
+        "41 8B 17 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F 45 C8 48 8B 41 10 0F B6 48 18 83 F9 14");
+    if (find_aob_unique_readable(code.data, code.size, pat_use_mgr, off)) {
+        static constexpr uint8_t op_mov_rcx_um[3] = {0x48, 0x8B, 0x0D};
+        static constexpr uint8_t op_call_um[1] = {0xE8};
+        uintptr_t mgr_va = 0;
+        uintptr_t fn_va = 0;
+        if (off + 15 <= code.size &&
+            seh_resolve_rip_checked(code.data + off + 3, code.base_va + off + 3, op_mov_rcx_um, sizeof(op_mov_rcx_um), 3, 7, mgr_va) &&
+            seh_resolve_rip_checked(code.data + off + 10, code.base_va + off + 10, op_call_um, sizeof(op_call_um), 1, 5, fn_va) &&
+            valid_data(mgr_va) && valid_fn(fn_va)) {
+            syms_.g_item_use_info_mgr = reinterpret_cast<void**>(mgr_va);
+            syms_.fn_lookup_item_use_info = fn_va;
+            Logger::instance().info("Resolved ItemUseInfoManager RVA=0x%llX lookup=0x%llX",
+                static_cast<unsigned long long>(mgr_va - module_base),
+                static_cast<unsigned long long>(fn_va - module_base));
+        }
+    }
+    if (!syms_.g_item_use_info_mgr || syms_.fn_lookup_item_use_info == 0) {
+        Logger::instance().warn("ItemUseInfoManager AOB did not resolve; Auto-Butcher Birds and Auto-Open Loot Bags will remain disabled.");
+    }
+
+    // 20. ServerInventoryActorComponent::useRandomBox (0x2F954C0) called from useItem switch case 2 (ItemUseData_RandomBox).
+    const auto pat_use_rb = parse_aob(
+        "48 8B 85 B8 01 00 00 48 89 44 24 38 66 89 5C 24 30 48 8B 85 98 01 00 00 48 8B 00 48 89 44 24 28 66 89 74 24 20 45 8B 0F 44 0F B7 C7 48 8D 95 E4 00 00 00 49 8B CD E8");
+    if (find_aob_unique_readable(code.data, code.size, pat_use_rb, off)) {
+        static constexpr uint8_t op_call_rb[1] = {0xE8};
+        uintptr_t fn_va = 0;
+        if (off + 59 <= code.size &&
+            seh_resolve_rip_checked(code.data + off + 54, code.base_va + off + 54, op_call_rb, sizeof(op_call_rb), 1, 5, fn_va) &&
+            valid_fn(fn_va)) {
+            syms_.fn_server_use_random_box = fn_va;
+            Logger::instance().info("Resolved fn_server_use_random_box RVA=0x%llX",
+                static_cast<unsigned long long>(fn_va - module_base));
+        }
+    }
+    if (syms_.fn_server_use_random_box == 0) {
+        Logger::instance().warn("ServerInventoryActorComponent::useRandomBox AOB did not resolve; Auto-Butcher Birds and Auto-Open Loot Bags will remain disabled.");
+    }
+
     g_server_syms = syms_;
     g_general_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_server_shutdown.store(false, std::memory_order_release);
     g_server_syms_ready.store(true, std::memory_order_release);
 
-    Logger::instance().info("Capabilities: scan=%d deadBodies=%d(direct=%d,lootCheck=%d) gimmicks=%d critters=%d rarity=%d stealCheck=%d autoSell=%d questGuard=%d",
+    Logger::instance().info("Capabilities: scan=%d deadBodies=%d(direct=%d,lootCheck=%d) gimmicks=%d critters=%d rarity=%d stealCheck=%d autoSell=%d questGuard=%d useBox=%d",
         syms_.can_scan_world() ? 1 : 0,
         syms_.can_loot_dead_bodies() ? 1 : 0,
         syms_.can_loot_dead_bodies_direct() ? 1 : 0,
@@ -3878,7 +4244,8 @@ bool GameBridge::initialize(uintptr_t module_base) {
         syms_.can_filter_rarity() ? 1 : 0,
         syms_.can_verify_steal() ? 1 : 0,
         syms_.can_auto_sell() ? 1 : 0,
-        syms_.can_protect_quest_items() ? 1 : 0);
+        syms_.can_protect_quest_items() ? 1 : 0,
+        syms_.can_use_random_box() ? 1 : 0);
     return syms_.can_scan_world() && (syms_.can_loot_dead_bodies() || syms_.can_loot_gimmicks() || syms_.can_loot_critters());
 }
 
@@ -3969,7 +4336,8 @@ bool GameBridge::lookup_item_static_cached(uint16_t item_key, ItemStaticCacheEnt
     if (!seh_lookup_item_static(syms_, item_key, entry.rarity, entry.item_type, entry.category_idx,
             entry.knowledge_idxs, kMaxCachedKnowledgeIndices, entry.knowledge_count,
             entry.knowledge_overflow, entry.is_housing_only, entry.is_furniture, entry.unsellable,
-            entry.has_sell_currency, used_fallback)) {
+            entry.has_sell_currency, entry.is_camp_donatable, entry.rb_use_single_idx, entry.rb_use_all_idx,
+            used_fallback)) {
         return false;
     }
 
@@ -3981,6 +4349,47 @@ bool GameBridge::lookup_item_static_cached(uint16_t item_key, ItemStaticCacheEnt
     }
     out = entry;
     return !used_fallback;
+}
+
+bool GameBridge::build_bird_item_cache_once() {
+    if (bird_item_cache_built_) {
+        return true;
+    }
+    if (!syms_.g_character_static_info_mgr || !syms_.g_tribe_info_mgr) {
+        return false;
+    }
+    MissionMgrView chars{};
+    MissionMgrView tribes{};
+    if (!seh_get_mission_mgr_view(syms_.g_character_static_info_mgr, chars) ||
+        !seh_get_mission_mgr_view(syms_.g_tribe_info_mgr, tribes)) {
+        return false;
+    }
+    std::unordered_set<uint16_t> bird_tribes;
+    for (uint32_t ti = 0; ti < tribes.count; ++ti) {
+        bool is_bird = false;
+        if (seh_read_tribe_is_bird(syms_.g_tribe_info_mgr, static_cast<uint16_t>(ti), is_bird) && is_bird) {
+            bird_tribes.insert(static_cast<uint16_t>(ti));
+        }
+    }
+    if (bird_tribes.empty()) {
+        return false;
+    }
+    bird_item_keys_.clear();
+    for (uint32_t ci = 0; ci < chars.count; ++ci) {
+        uint16_t push_item = 0xFFFFu;
+        uint16_t tribe_idx = 0xFFFFu;
+        if (seh_read_char_push_item_and_tribe(chars, ci, push_item, tribe_idx) &&
+            push_item != 0xFFFFu &&
+            bird_tribes.find(tribe_idx) != bird_tribes.end()) {
+            bird_item_keys_.insert(push_item);
+        }
+    }
+    bird_item_cache_built_ = !bird_item_keys_.empty();
+    if (bird_item_cache_built_) {
+        Logger::instance().info("Indexed %zu collected bird item(s) from CharacterStaticInfo + TribeInfo::_isBird.",
+            bird_item_keys_.size());
+    }
+    return bird_item_cache_built_;
 }
 
 bool GameBridge::build_mission_index_cache_once() {
@@ -4694,6 +5103,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
             cand.category_idx = st.category_idx;
             cand.unsellable = st.unsellable;
             cand.has_sell_currency = st.has_sell_currency;
+            cand.is_camp_donatable = st.is_camp_donatable;
             cand.static_info_resolved = true;
             if (is_quest_typed_readable_item_type(st.item_type) && !quest_guard_verified) {
                 cand.needed_by_active_quest = true;
@@ -4730,12 +5140,160 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
     const auto planned = sell_scheduler.select_sells(candidates, eff_cfg, now_ms, forced_manual ? 500u : 2000u);
     const uint8_t sell_flags =
         (eff_cfg.protect_tools_and_utility ? kServerSellFlagProtectTools : 0u) |
-        (eff_cfg.sell_learned_papers ? kServerSellFlagSellLearnedPapers : 0u);
+        (eff_cfg.sell_learned_papers ? kServerSellFlagSellLearnedPapers : 0u) |
+        (eff_cfg.protect_camp_donation_items ? kServerSellFlagProtectCampDonation : 0u);
     for (const auto& act : planned) {
         if (seh_dispatch_server_sell(syms_, world.self_actor_key, world.self_session_id,
                 act.slot_no, act.item_key, act.count, sell_flags)) {
             sell_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms);
             ++summary.dispatched_sells;
+        }
+    }
+
+    return summary;
+}
+
+void GameBridge::drain_use_box_feedback(UseBoxScheduler& use_scheduler, uint64_t now_ms, UseBoxSweepSummary& summary) {
+    uint32_t ok_birds = 0;
+    uint32_t ok_bags = 0;
+    ServerUseBoxOutcome failures[kMaxServerFeedbackFailures] = {};
+    size_t failure_count = 0;
+
+    {
+        auto& fb = server_feedback();
+        std::lock_guard<std::mutex> lock(fb.mutex);
+        ok_birds = fb.ok_butchered_birds;
+        ok_bags = fb.ok_opened_bags;
+        fb.ok_butchered_birds = 0;
+        fb.ok_opened_bags = 0;
+        failure_count = fb.use_box_failure_count;
+        if (failure_count > 0) {
+            std::memcpy(failures, fb.use_box_failures, failure_count * sizeof(ServerUseBoxOutcome));
+            fb.use_box_failure_count = 0;
+        }
+    }
+
+    summary.confirmed_birds += ok_birds;
+    summary.confirmed_bags += ok_bags;
+
+    for (size_t i = 0; i < failure_count; ++i) {
+        const auto& f = failures[i];
+        use_scheduler.record_backoff(f.slot_no, f.item_key, now_ms, kSellFailBackoffMs);
+        const uint64_t sig = (static_cast<uint64_t>(f.item_key) << 32) | static_cast<uint64_t>(f.error_code);
+        if (logged_use_box_errors_.size() < 512 && logged_use_box_errors_.insert(sig).second) {
+            Logger::instance().info(
+                "Auto-Use skipped/failed (backing off %ums): kind=%u slot=%u itemKey=%u useIdx=%u exec=%d err=0x%X(%u)",
+                kSellFailBackoffMs,
+                static_cast<unsigned>(f.kind),
+                static_cast<unsigned>(f.slot_no),
+                static_cast<unsigned>(f.item_key),
+                f.item_use_idx,
+                f.executed ? 1 : 0,
+                f.error_code,
+                f.error_code);
+        }
+    }
+}
+
+UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseBoxScheduler& use_scheduler, uint64_t now_ms) {
+    UseBoxSweepSummary summary{};
+    drain_use_box_feedback(use_scheduler, now_ms, summary);
+
+    if ((!cfg.auto_butcher_birds && !cfg.auto_open_loot_bags) || !syms_.can_use_random_box() || !has_valid_engine_tls()) {
+        return summary;
+    }
+
+    RawWorldSnapshot world{};
+    if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
+        world_ready_since_ms_ = 0;
+        in_flight_dispatches_ = 0;
+        return summary;
+    }
+    if (world_ready_since_ms_ == 0 || now_ms < world_ready_since_ms_) {
+        world_ready_since_ms_ = now_ms;
+        return summary;
+    }
+    if ((now_ms - world_ready_since_ms_) < 2000ULL) {
+        return summary;
+    }
+    if (should_pause_loot_for_ui_phase(world.ui_phase)) {
+        return summary;
+    }
+    if (cfg.stop_when_inventory_full && world.inventory.is_full()) {
+        return summary;
+    }
+
+    summary.world_ready = true;
+
+    if (cfg.auto_butcher_birds) {
+        build_bird_item_cache_once();
+    }
+
+    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
+        sell_scan_slots_.resize(kMaxSaneInventorySlots);
+        sell_scan_keys_.resize(kMaxSaneInventorySlots);
+        sell_scan_counts_.resize(kMaxSaneInventorySlots);
+        sell_scan_locked_.resize(kMaxSaneInventorySlots);
+    }
+    size_t occupied_count = 0;
+    uint32_t scanned_slots = 0;
+    bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
+    if (!seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
+            sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots)) {
+        return summary;
+    }
+    summary.scanned_slots = scanned_slots;
+
+    std::unordered_set<uint16_t> active_quest_item_keys;
+    bool quest_guard_verified = false;
+    if (cfg.protect_active_quest_items) {
+        quest_guard_verified = collect_active_quest_item_keys(
+            world.self_player_actor, world.self_x, world.self_y, world.self_z, active_quest_item_keys);
+        if (!quest_guard_verified) {
+            return summary;
+        }
+    }
+
+    std::vector<UseBoxCandidate> candidates;
+    candidates.reserve(occupied_count);
+    for (size_t i = 0; i < occupied_count; ++i) {
+        UseBoxCandidate cand{};
+        cand.slot_no = sell_scan_slots_[i];
+        cand.item_key = sell_scan_keys_[i];
+        cand.count = sell_scan_counts_[i];
+        cand.locked = (sell_scan_locked_[i] != 0);
+        cand.needed_by_active_quest =
+            quest_guard_verified &&
+            (active_quest_item_keys.find(cand.item_key) != active_quest_item_keys.end());
+        cand.is_bird_item =
+            bird_item_cache_built_ &&
+            (bird_item_keys_.find(cand.item_key) != bird_item_keys_.end());
+
+        ItemStaticCacheEntry st{};
+        if (lookup_item_static_cached(cand.item_key, st)) {
+            cand.item_type = st.item_type;
+            cand.category_idx = st.category_idx;
+            cand.rb_use_single_idx = st.rb_use_single_idx;
+            cand.rb_use_all_idx = st.rb_use_all_idx;
+            cand.static_info_resolved = true;
+        }
+        candidates.push_back(cand);
+    }
+
+    const auto planned = use_scheduler.select_uses(candidates, cfg, now_ms, 4u, 2000u);
+    for (const auto& act : planned) {
+        const uint8_t flags =
+            (act.open_all ? kServerUseBoxFlagOpenAll : 0u) |
+            (act.kind == UseBoxKind::Bird ? kServerUseBoxFlagIsBird : 0u) |
+            (act.kind == UseBoxKind::LootBag ? kServerUseBoxFlagIsLootBag : 0u);
+        if (seh_dispatch_server_use_box(syms_, world.self_actor_key, world.self_session_id,
+                act.slot_no, act.item_key, act.item_use_idx, flags)) {
+            use_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms);
+            if (act.kind == UseBoxKind::Bird) {
+                ++summary.dispatched_birds;
+            } else if (act.kind == UseBoxKind::LootBag) {
+                ++summary.dispatched_bags;
+            }
         }
     }
 

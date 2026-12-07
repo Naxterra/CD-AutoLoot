@@ -2271,6 +2271,176 @@ bool server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_inv
     return true;
 }
 
+bool split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip(const char* current_test_name) {
+    // 1. Verify Materials, Critters, Fish, and ToolsUtility are now distinct AutoSellCategory buckets.
+    CHECK(nax::classify_item_sell_category(0x1F) == nax::AutoSellCategory::Materials);
+    CHECK(nax::classify_item_sell_category(0x01) == nax::AutoSellCategory::Critters);
+    CHECK(nax::classify_item_sell_category(0x02) == nax::AutoSellCategory::Critters);
+    CHECK(nax::classify_item_sell_category(0x1A) == nax::AutoSellCategory::Critters);
+    CHECK(nax::classify_item_sell_category(0x10) == nax::AutoSellCategory::Fish);
+    CHECK(nax::classify_item_sell_category(0x00) == nax::AutoSellCategory::ToolsUtility);
+    CHECK(nax::classify_item_sell_category(0x3A) == nax::AutoSellCategory::ToolsUtility);
+    CHECK(nax::classify_item_sell_category(0x11) == nax::AutoSellCategory::ToolsUtility);
+    CHECK(nax::classify_item_sell_category(0x39) == nax::AutoSellCategory::ToolsUtility);
+
+    // 2. Verify all 5 Camp Donation currency IDs (2086..2090) are recognized and normal copper/coins are not.
+    CHECK(nax::is_camp_donation_currency_idx(nax::kCurrencyCampMoney));
+    CHECK(nax::is_camp_donation_currency_idx(nax::kCurrencyCampFood));
+    CHECK(nax::is_camp_donation_currency_idx(nax::kCurrencyCampWood));
+    CHECK(nax::is_camp_donation_currency_idx(nax::kCurrencyCampStone));
+    CHECK(nax::is_camp_donation_currency_idx(nax::kCurrencyCampWeapon));
+    CHECK(!nax::is_camp_donation_currency_idx(2075u)); // Money_Copper
+    CHECK(!nax::is_camp_donation_currency_idx(2084u)); // GoldBar
+    CHECK(!nax::is_camp_donation_currency_idx(0xFFFFu));
+
+    // 3. Independent category sell rules: keep Critters and Fish, sell Crafting Materials and extra Tools.
+    nax::AutoLootConfig cfg{};
+    cfg.protect_tools_and_utility = false;
+    cfg.sell_default_below_rarity = nax::kSellBelowOff;
+    cfg.sell_materials_below_rarity = nax::kSellBelowRare;
+    cfg.sell_critters_below_rarity = nax::kSellBelowOff;
+    cfg.sell_fish_below_rarity = nax::kSellBelowOff;
+    cfg.sell_tools_below_rarity = nax::kSellBelowUncommon;
+
+    auto make_item = [](uint16_t slot, uint16_t key, uint8_t type, uint8_t rarity, bool camp) {
+        nax::SellCandidate c{};
+        c.slot_no = slot;
+        c.item_key = key;
+        c.count = 1;
+        c.item_type = type;
+        c.item_rarity = rarity;
+        c.unsellable = false;
+        c.has_sell_currency = true;
+        c.is_camp_donatable = camp;
+        c.static_info_resolved = true;
+        return c;
+    };
+
+    const auto mat = make_item(1, 1338, 0x1F, 0, true);     // Wood (CampWood)
+    const auto crit = make_item(2, 1170, 0x02, 0, true);    // Rat (CampFood+CampMoney)
+    const auto fish = make_item(3, 1434, 0x10, 0, true);    // Ricefish (CampFood)
+    const auto tool = make_item(4, 6425, 0x3A, 0, false);   // Shovel (non-camp)
+
+    CHECK(nax::should_auto_sell_item(mat, cfg));
+    CHECK(!nax::should_auto_sell_item(crit, cfg));
+    CHECK(!nax::should_auto_sell_item(fish, cfg));
+    CHECK(nax::should_auto_sell_item(tool, cfg));
+
+    // 4. ProtectCampDonationItems=1 blocks camp-donatable items while non-camp items still follow category rules.
+    cfg.protect_camp_donation_items = true;
+    CHECK(!nax::should_auto_sell_item(mat, cfg));
+    CHECK(nax::should_auto_sell_item(tool, cfg));
+
+    // 5. Legacy INI upgrade safety: setting only SellMaterialsBelowRarity=0 inherits to Critters/Fish/Tools.
+    const auto legacy = nax::parse_config_text("[AutoSell]\nSellMaterialsBelowRarity=0\n");
+    CHECK(legacy.sell_materials_below_rarity == nax::kSellBelowOff);
+    CHECK(legacy.sell_critters_below_rarity == nax::kSellBelowOff);
+    CHECK(legacy.sell_fish_below_rarity == nax::kSellBelowOff);
+    CHECK(legacy.sell_tools_below_rarity == nax::kSellBelowOff);
+
+    // 6. Full INI round-trip preserves split category rules and ProtectCampDonationItems.
+    const auto rt = nax::parse_config_text(nax::build_default_config_ini(cfg));
+    CHECK(rt.protect_camp_donation_items == true);
+    CHECK(rt.sell_materials_below_rarity == nax::kSellBelowRare);
+    CHECK(rt.sell_critters_below_rarity == nax::kSellBelowOff);
+    CHECK(rt.sell_fish_below_rarity == nax::kSellBelowOff);
+    CHECK(rt.sell_tools_below_rarity == nax::kSellBelowUncommon);
+    return true;
+}
+
+bool auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards(const char* current_test_name) {
+    // 1. Verify 13-byte NaxServerUseBoxPayload wire contract.
+    const auto p = nax::make_server_use_box_payload(7u, 1188u, 675u,
+        nax::kServerUseBoxFlagOpenAll | nax::kServerUseBoxFlagIsBird);
+    CHECK(sizeof(p) == 13u);
+    CHECK(p.magic == nax::kNaxServerUseBoxMagic);
+    CHECK(p.slot_no == 7u);
+    CHECK(p.item_key == 1188u);
+    CHECK(p.item_use_idx == 675u);
+
+    // 2. Verify loot-bag whitelist: accepts Package coin/ammo packs and paired Material cat=192 chests/satchels,
+    //    and rejects Dyewaters (single-use), Wood Branches (cat=203), Quest boxes, Fish, Food, and Special boxes.
+    CHECK(nax::is_auto_open_loot_bag_item(nax::kItemTypePackage, nax::kItemCategoryConsumables, true, true));
+    CHECK(nax::is_auto_open_loot_bag_item(nax::kItemTypePackage, nax::kItemCategoryArrows, true, false));
+    CHECK(nax::is_auto_open_loot_bag_item(nax::kItemTypeMaterial, nax::kItemCategoryMaterials, true, true));
+    CHECK(!nax::is_auto_open_loot_bag_item(nax::kItemTypeMaterial, nax::kItemCategoryMaterials, true, false)); // Dyewater
+    CHECK(!nax::is_auto_open_loot_bag_item(nax::kItemTypeMaterial, 203u, true, true)); // Inventory_Expansion_Sellable
+    CHECK(!nax::is_auto_open_loot_bag_item(0x36u, 257u, true, true)); // Special gear/recipe box
+    CHECK(!nax::is_auto_open_loot_bag_item(0x2Au, 202u, true, true)); // Quest box
+    CHECK(!nax::is_auto_open_loot_bag_item(nax::kItemTypeFish, 197u, true, true)); // Fish
+
+    // 3. Opt-in defaults are OFF.
+    nax::AutoLootConfig cfg{};
+    CHECK(!cfg.auto_butcher_birds);
+    CHECK(!cfg.auto_open_loot_bags);
+
+    nax::UseBoxCandidate bird{};
+    bird.slot_no = 3;
+    bird.item_key = 1188;
+    bird.count = 5;
+    bird.item_type = nax::kItemTypeAnimal;
+    bird.category_idx = 212;
+    bird.static_info_resolved = true;
+    bird.is_bird_item = true;
+    bird.rb_use_single_idx = 674u;
+    bird.rb_use_all_idx = 675u;
+
+    nax::UseBoxCandidate rat = bird;
+    rat.slot_no = 4;
+    rat.item_key = 1170;
+    rat.is_bird_item = false;
+
+    nax::UseBoxCandidate satchel{};
+    satchel.slot_no = 5;
+    satchel.item_key = 668;
+    satchel.count = 3;
+    satchel.item_type = nax::kItemTypeMaterial;
+    satchel.category_idx = nax::kItemCategoryMaterials;
+    satchel.static_info_resolved = true;
+    satchel.rb_use_single_idx = 563u;
+    satchel.rb_use_all_idx = 564u;
+
+    uint32_t uidx = nax::kInvalidItemUseIdx;
+    bool open_all = false;
+    CHECK(nax::classify_use_box_candidate(bird, cfg, uidx, open_all) == nax::UseBoxKind::None);
+    CHECK(nax::classify_use_box_candidate(satchel, cfg, uidx, open_all) == nax::UseBoxKind::None);
+
+    // 4. Enable both: bird prefers OpenAll (675), rat is skipped, satchel prefers OpenAll (564).
+    cfg.auto_butcher_birds = true;
+    cfg.auto_open_loot_bags = true;
+    CHECK(nax::classify_use_box_candidate(bird, cfg, uidx, open_all) == nax::UseBoxKind::Bird);
+    CHECK(uidx == 675u && open_all);
+    CHECK(nax::classify_use_box_candidate(rat, cfg, uidx, open_all) == nax::UseBoxKind::None);
+    CHECK(nax::classify_use_box_candidate(satchel, cfg, uidx, open_all) == nax::UseBoxKind::LootBag);
+    CHECK(uidx == 564u && open_all);
+
+    // 5. Locked slots and active-quest-required items are never butchered or opened.
+    bird.locked = true;
+    CHECK(nax::classify_use_box_candidate(bird, cfg, uidx, open_all) == nax::UseBoxKind::None);
+    bird.locked = false;
+    bird.needed_by_active_quest = true;
+    CHECK(nax::classify_use_box_candidate(bird, cfg, uidx, open_all) == nax::UseBoxKind::None);
+    bird.needed_by_active_quest = false;
+
+    // 6. Scheduler deduplication, cooldown, and backoff work cleanly.
+    nax::UseBoxScheduler sched;
+    const auto batch1 = sched.select_uses({bird, rat, satchel}, cfg, 10000ULL, 4u, 2000u);
+    CHECK(batch1.size() == 2u);
+    CHECK(batch1[0].kind == nax::UseBoxKind::Bird && batch1[1].kind == nax::UseBoxKind::LootBag);
+    sched.record_dispatched(bird.slot_no, bird.item_key, 10000ULL);
+    sched.record_backoff(satchel.slot_no, satchel.item_key, 10000ULL, 30000u);
+    const auto batch2 = sched.select_uses({bird, satchel}, cfg, 11000ULL, 4u, 2000u);
+    CHECK(batch2.empty());
+    const auto batch3 = sched.select_uses({bird, satchel}, cfg, 12500ULL, 4u, 2000u);
+    CHECK(batch3.size() == 1u && batch3[0].item_key == bird.item_key);
+
+    // 7. INI round-trip preserves AutoButcherBirds and AutoOpenLootBags.
+    const auto rt = nax::parse_config_text(nax::build_default_config_ini(cfg));
+    CHECK(rt.auto_butcher_birds == true);
+    CHECK(rt.auto_open_loot_bags == true);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2341,6 +2511,8 @@ int main(int argc, char** argv) {
     run_test("language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files", language_catalog_scans_directory_sorts_cycles_and_ignores_invalid_files);
     run_test("proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside", proximity_untaken_quest_guard_protects_only_within_clamped_area_and_drops_outside);
     run_test("server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers", server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_invalid_pointers);
+    run_test("split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip", split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip);
+    run_test("auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards", auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

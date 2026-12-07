@@ -35,6 +35,10 @@ uint32_t g_session_looted = 0;
 uint32_t g_session_sold_items = 0;
 int64_t g_session_sold_silver = 0;
 int64_t g_last_rep_rate = 1000000;
+nax::UseBoxScheduler g_use_box_scheduler;
+uint64_t g_last_use_box_sweep_ms = 0;
+uint32_t g_session_butchered_birds = 0;
+uint32_t g_session_opened_bags = 0;
 bool g_in_sweep = false;
 
 // Rising-edge key latch states for Insert + F7..F11 hotkeys
@@ -125,17 +129,19 @@ void maybe_hot_reload_config(uint64_t now_ms) {
     g_cfg = reloaded;
     g_overlay.try_sync_external_config(g_cfg);
     nax::Logger::instance().info(
-        "Hot-reloaded NaxAutoLoot.ini: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s sock=%s junk=%s)",
+        "Hot-reloaded NaxAutoLoot.ini: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d butcherBirds=%d openBags=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d campSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s crit=%s fish=%s tools=%s sock=%s junk=%s)",
         g_cfg.enabled ? 1 : 0, g_cfg.range_meters,
         g_cfg.loot_dead_bodies ? 1 : 0, g_cfg.loot_ground_items ? 1 : 0,
         g_cfg.loot_furniture ? 1 : 0, g_cfg.loot_herbs ? 1 : 0, g_cfg.loot_ores_and_wood ? 1 : 0,
         g_cfg.loot_gatherables ? 1 : 0,
         g_cfg.loot_critters ? 1 : 0, g_cfg.loot_birds ? 1 : 0, g_cfg.loot_fish ? 1 : 0,
+        g_cfg.auto_butcher_birds ? 1 : 0, g_cfg.auto_open_loot_bags ? 1 : 0,
         nax::rarity_label(g_cfg.min_rarity),
         g_cfg.stop_when_inventory_full ? 1 : 0, g_cfg.allow_stealing ? 1 : 0,
         g_cfg.auto_sell_enabled ? 1 : 0,
         g_cfg.protect_tools_and_utility ? 1 : 0,
         g_cfg.protect_active_quest_items ? 1 : 0,
+        g_cfg.protect_camp_donation_items ? 1 : 0,
         g_cfg.keep_best_equipment_per_type ? 1 : 0,
         g_cfg.sell_learned_papers ? 1 : 0,
         g_cfg.sell_exclude_item_keys.size(),
@@ -143,6 +149,9 @@ void maybe_hot_reload_config(uint64_t now_ms) {
         nax::sell_rule_label(g_cfg.sell_equipment_below_rarity),
         nax::sell_rule_label(g_cfg.sell_edibles_below_rarity),
         nax::sell_rule_label(g_cfg.sell_materials_below_rarity),
+        nax::sell_rule_label(g_cfg.sell_critters_below_rarity),
+        nax::sell_rule_label(g_cfg.sell_fish_below_rarity),
+        nax::sell_rule_label(g_cfg.sell_tools_below_rarity),
         nax::sell_rule_label(g_cfg.sell_sockets_below_rarity),
         nax::sell_rule_label(g_cfg.sell_junk_below_rarity));
 }
@@ -202,6 +211,26 @@ void perform_sell_sweep(bool forced_manual, uint64_t now_ms) {
             sell.dispatched_sells, sell.confirmed_sells, static_cast<long long>(sell.confirmed_silver),
             sell.world_ready ? 1 : 0, sell.scanned_slots, g_bridge.symbols().can_auto_sell() ? 1 : 0);
         nax::Logger::instance().flush();
+    }
+}
+
+void perform_use_box_sweep(uint64_t now_ms) {
+    if (g_in_sweep || g_stop_requested.load(std::memory_order_acquire)) {
+        return;
+    }
+    ReentrancyGuard guard(g_in_sweep);
+
+    const nax::UseBoxSweepSummary res = g_bridge.run_use_box_sweep(g_cfg, g_use_box_scheduler, now_ms);
+    if (res.confirmed_birds > 0 || res.confirmed_bags > 0) {
+        g_session_butchered_birds += res.confirmed_birds;
+        g_session_opened_bags += res.confirmed_bags;
+        nax::Logger::instance().info(
+            "Auto-Processed inventory: butcheredBirds=%u openedBags=%u (session birds=%u bags=%u).",
+            res.confirmed_birds, res.confirmed_bags, g_session_butchered_birds, g_session_opened_bags);
+        bool wr = false;
+        nax::InventoryCapacity inv{};
+        g_bridge.probe_world_and_inventory(wr, inv);
+        publish_overlay_status(wr, inv.is_full(), inv);
     }
 }
 
@@ -287,17 +316,19 @@ void poll_hotkeys_and_overlay(uint64_t now_ms) {
             g_ini_mtime = saved_mtime;
         }
         nax::Logger::instance().info(
-            "Menu updated settings: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s sock=%s junk=%s)",
+            "Menu updated settings: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d butcherBirds=%d openBags=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d campSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s crit=%s fish=%s tools=%s sock=%s junk=%s)",
             g_cfg.enabled ? 1 : 0, g_cfg.range_meters,
             g_cfg.loot_dead_bodies ? 1 : 0, g_cfg.loot_ground_items ? 1 : 0,
             g_cfg.loot_furniture ? 1 : 0, g_cfg.loot_herbs ? 1 : 0, g_cfg.loot_ores_and_wood ? 1 : 0,
             g_cfg.loot_gatherables ? 1 : 0,
             g_cfg.loot_critters ? 1 : 0, g_cfg.loot_birds ? 1 : 0, g_cfg.loot_fish ? 1 : 0,
+            g_cfg.auto_butcher_birds ? 1 : 0, g_cfg.auto_open_loot_bags ? 1 : 0,
             nax::rarity_label(g_cfg.min_rarity),
             g_cfg.stop_when_inventory_full ? 1 : 0, g_cfg.allow_stealing ? 1 : 0,
             g_cfg.auto_sell_enabled ? 1 : 0,
             g_cfg.protect_tools_and_utility ? 1 : 0,
             g_cfg.protect_active_quest_items ? 1 : 0,
+            g_cfg.protect_camp_donation_items ? 1 : 0,
             g_cfg.keep_best_equipment_per_type ? 1 : 0,
             g_cfg.sell_learned_papers ? 1 : 0,
             g_cfg.sell_exclude_item_keys.size(),
@@ -305,6 +336,9 @@ void poll_hotkeys_and_overlay(uint64_t now_ms) {
             nax::sell_rule_label(g_cfg.sell_equipment_below_rarity),
             nax::sell_rule_label(g_cfg.sell_edibles_below_rarity),
             nax::sell_rule_label(g_cfg.sell_materials_below_rarity),
+            nax::sell_rule_label(g_cfg.sell_critters_below_rarity),
+            nax::sell_rule_label(g_cfg.sell_fish_below_rarity),
+            nax::sell_rule_label(g_cfg.sell_tools_below_rarity),
             nax::sell_rule_label(g_cfg.sell_sockets_below_rarity),
             nax::sell_rule_label(g_cfg.sell_junk_below_rarity));
     }
@@ -417,10 +451,15 @@ void __fastcall nax_simulation_tick_hook(void* self, uint8_t active) {
         g_last_sell_sweep_ms = now_ms;
         perform_sell_sweep(false, now_ms);
     }
+    if (active != 0 && (now_ms < g_last_use_box_sweep_ms || (now_ms - g_last_use_box_sweep_ms) >= 1000u)) {
+        g_last_use_box_sweep_ms = now_ms;
+        perform_use_box_sweep(now_ms);
+    }
     if (now_ms >= g_last_prune_ms && (now_ms - g_last_prune_ms) >= 5000) {
         g_last_prune_ms = now_ms;
         g_scheduler.prune_expired(now_ms, g_cfg.actor_cooldown_ms);
         g_sell_scheduler.prune_expired(now_ms, 2000u);
+        g_use_box_scheduler.prune_expired(now_ms, 2000u);
     }
 }
 

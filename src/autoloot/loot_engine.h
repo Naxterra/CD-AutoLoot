@@ -30,6 +30,15 @@ enum class AutoSellCategory : uint8_t {
     Materials = 3,
     JunkValuables = 4,
     Sockets = 5,
+    Critters = 6,
+    Fish = 7,
+    ToolsUtility = 8,
+};
+
+enum class UseBoxKind : uint8_t {
+    None = 0,
+    Bird = 1,
+    LootBag = 2,
 };
 
 struct SellCandidate {
@@ -42,6 +51,7 @@ struct SellCandidate {
     bool locked = false;
     bool unsellable = false;
     bool has_sell_currency = false;
+    bool is_camp_donatable = false;
     bool static_info_resolved = false;
     // True when this item_key is required by an active in-journal quest (current or upcoming step).
     bool needed_by_active_quest = false;
@@ -199,19 +209,35 @@ struct NaxServerSellPayload {
     uint8_t flags;
     uint32_t expected_count_low; // Lower 32 bits of expected stack count for TOCTOU guard
 };
+
+// 13-byte payload dispatched on the same server timer queue to butcher a collected bird or open
+// a lootable satchel/bag/pack via ServerInventoryActorComponent::useRandomBox on the server shard.
+struct NaxServerUseBoxPayload {
+    uint32_t magic;              // 0x4E415855 ('NAXU')
+    uint16_t slot_no;
+    uint16_t item_key;
+    uint32_t item_use_idx;       // ItemUseInfo index pointing to ItemUseData_RandomBox (type == 2)
+    uint8_t flags;
+};
 #pragma pack(pop)
 
 constexpr uint32_t kNaxServerLootMagic = 0x4E41584Cu;
 constexpr uint32_t kNaxServerSellMagic = 0x4E415853u;
+constexpr uint32_t kNaxServerUseBoxMagic = 0x4E415855u;
 constexpr uint8_t kServerLootFlagAllowStealing = 0x01u;
 constexpr uint8_t kServerLootFlagAllowUnminedOreVein = 0x02u;
 constexpr uint8_t kServerSellFlagProtectTools = 0x01u;
 constexpr uint8_t kServerSellFlagSellLearnedPapers = 0x02u;
+constexpr uint8_t kServerSellFlagProtectCampDonation = 0x04u;
+constexpr uint8_t kServerUseBoxFlagOpenAll = 0x01u;
+constexpr uint8_t kServerUseBoxFlagIsBird = 0x02u;
+constexpr uint8_t kServerUseBoxFlagIsLootBag = 0x04u;
 
 static_assert(sizeof(PickUpItemOnceTimerPayload) == 13, "TrocTrProcessPickUpItemOnceTimer payload must be 13 bytes");
 static_assert(sizeof(PushCharOnceTimerPayload) == 8, "TrocTrPushCharacterToInventoryOnceTimer payload must be 8 bytes");
 static_assert(sizeof(NaxServerLootPayload) == 13, "NaxServerLootPayload must match 13-byte server timer task payload");
 static_assert(sizeof(NaxServerSellPayload) == 13, "NaxServerSellPayload must match 13-byte server timer task payload");
+static_assert(sizeof(NaxServerUseBoxPayload) == 13, "NaxServerUseBoxPayload must match 13-byte server timer task payload");
 
 PickUpItemOnceTimerPayload make_pickup_timer_payload(uint32_t target_actor_key, uint8_t mode = 1) noexcept;
 PushCharOnceTimerPayload make_push_char_timer_payload(uint32_t target_actor_key, uint8_t add_reason = 3) noexcept;
@@ -219,15 +245,39 @@ NaxServerLootPayload make_server_loot_payload(uint32_t target_actor_key, LootAct
     uint8_t flags = 0) noexcept;
 NaxServerSellPayload make_server_sell_payload(uint16_t slot_no, uint16_t item_key, uint32_t expected_count_low = 0,
     uint8_t flags = 0) noexcept;
+NaxServerUseBoxPayload make_server_use_box_payload(uint16_t slot_no, uint16_t item_key, uint32_t item_use_idx,
+    uint8_t flags = 0) noexcept;
 
 // Verified across all 223 catchable CharacterStaticInfo entries in CrimsonDesert.exe:
 // all 96 live swimming fish & aquatic fishing creatures resolve to eItemType::Fish (0x10).
+constexpr uint8_t kItemTypeAnimal = 0x02u;
 constexpr uint8_t kItemTypeFish = 0x10u;
 constexpr uint8_t kItemTypeMaterial = 0x1Fu;
+constexpr uint8_t kItemTypePackage = 0x23u;
+constexpr uint16_t kItemCategoryArrows = 53u;
+constexpr uint16_t kItemCategoryConsumables = 151u;
+constexpr uint16_t kItemCategoryMaterials = 192u;
 constexpr uint16_t kItemCategoryOresAndWood = 194u;
 constexpr uint16_t kItemCategoryHerbsAndPlants = 197u;
 constexpr uint16_t kItemIdxBranchFirst = 1341u;
 constexpr uint16_t kItemIdxBranchLast = 1345u;
+constexpr uint32_t kInvalidItemUseIdx = 0xFFFFFFFFu;
+constexpr uint8_t kItemUseDataTypeRandomBox = 2u;
+
+// Verified across all 8,379 ItemStaticInfo sell-currency lists (+0x198, stride 0x18, +0x00 currency_item_idx):
+//   2086 = Money_Camp_Money (1,387 items)
+//   2087 = Money_Camp_Food (630 items)
+//   2088 = Money_Camp_Wood (5 items)
+//   2089 = Money_Camp_Stone (27 items)
+//   2090 = Money_Camp_Weapon (2,949 items)
+constexpr uint16_t kCurrencyCampMoney = 2086u;
+constexpr uint16_t kCurrencyCampFood = 2087u;
+constexpr uint16_t kCurrencyCampWood = 2088u;
+constexpr uint16_t kCurrencyCampStone = 2089u;
+constexpr uint16_t kCurrencyCampWeapon = 2090u;
+
+bool is_camp_donation_currency_idx(uint16_t currency_idx) noexcept;
+bool is_auto_open_loot_bag_item(uint8_t item_type, uint16_t category_idx, bool has_single_rb, bool has_all_rb) noexcept;
 
 // Verified in CrimsonDesert.exe (0x19C06ED serializer, 0x253D435 visibility check, and live caught insects):
 // after TrocTrPushCharacterToInventoryOnceTimer (0x2F8A9E0 -> 0x2F85DC0) catches a critter, the pooled actor
@@ -419,6 +469,60 @@ public:
         const std::vector<SellCandidate>& items,
         const AutoLootConfig& cfg,
         uint64_t now_ms,
+        uint32_t min_retry_ms = 2000u);
+
+    void record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms);
+    void record_backoff(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint32_t backoff_ms);
+    void prune_expired(uint64_t now_ms, uint32_t base_cooldown_ms = 2000u);
+    void clear();
+
+private:
+    static uint64_t make_key(uint16_t slot_no, uint16_t item_key) noexcept;
+
+    struct CooldownEntry {
+        uint64_t last_ms = 0;
+        uint32_t min_cooldown_ms = 0;
+    };
+
+    std::unordered_map<uint64_t, CooldownEntry> last_attempt_;
+};
+
+struct UseBoxCandidate {
+    uint16_t slot_no = 0xFFFFu;
+    uint16_t item_key = 0xFFFFu;
+    int64_t count = 0;
+    uint8_t item_type = 0xFFu;
+    uint16_t category_idx = 0xFFFFu;
+    bool locked = false;
+    bool static_info_resolved = false;
+    bool needed_by_active_quest = false;
+    bool is_bird_item = false;
+    uint32_t rb_use_single_idx = kInvalidItemUseIdx;
+    uint32_t rb_use_all_idx = kInvalidItemUseIdx;
+};
+
+UseBoxKind classify_use_box_candidate(
+    const UseBoxCandidate& item,
+    const AutoLootConfig& cfg,
+    uint32_t& out_use_idx,
+    bool& out_open_all) noexcept;
+
+class UseBoxScheduler {
+public:
+    struct PlannedUseBox {
+        uint16_t slot_no = 0xFFFFu;
+        uint16_t item_key = 0xFFFFu;
+        int64_t count = 0;
+        uint32_t item_use_idx = kInvalidItemUseIdx;
+        bool open_all = false;
+        UseBoxKind kind = UseBoxKind::None;
+    };
+
+    std::vector<PlannedUseBox> select_uses(
+        const std::vector<UseBoxCandidate>& items,
+        const AutoLootConfig& cfg,
+        uint64_t now_ms,
+        uint32_t max_uses_per_tick = 4u,
         uint32_t min_retry_ms = 2000u);
 
     void record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms);

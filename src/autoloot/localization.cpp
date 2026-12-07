@@ -154,8 +154,10 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoLoot", "ToggleBirds", nullptr, NAX_ARR_FIELD(toggle_labels, 8)},
     {"AutoLoot", "ToggleFish", nullptr, NAX_ARR_FIELD(toggle_labels, 9)},
     {"AutoLoot", "ToggleStopWhenFull", nullptr, NAX_ARR_FIELD(toggle_labels, 10)},
-    {"AutoLoot", "ToggleUnminedOreVeins", nullptr, NAX_ARR_FIELD(toggle_labels, 11)},
-    {"AutoLoot", "ToggleAllowStealing", nullptr, NAX_ARR_FIELD(toggle_labels, 12)},
+    {"AutoLoot", "ToggleAutoButcherBirds", nullptr, NAX_ARR_FIELD(toggle_labels, 11)},
+    {"AutoLoot", "ToggleAutoOpenLootBags", nullptr, NAX_ARR_FIELD(toggle_labels, 12)},
+    {"AutoLoot", "ToggleUnminedOreVeins", nullptr, NAX_ARR_FIELD(toggle_labels, 13)},
+    {"AutoLoot", "ToggleAllowStealing", nullptr, NAX_ARR_FIELD(toggle_labels, 14)},
     {"AutoLoot", "SecMinRarity", nullptr, NAX_STR_FIELD(sec_min_rarity)},
     {"AutoLoot", "RarityAll", nullptr, NAX_ARR_FIELD(rarity_names, 0)},
     {"AutoLoot", "RarityUncommon", nullptr, NAX_ARR_FIELD(rarity_names, 1)},
@@ -173,6 +175,7 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "SellEnableSubUnavail", nullptr, NAX_STR_FIELD(sell_enable_sub_unavail)},
     {"AutoSell", "SellProtectTools", nullptr, NAX_STR_FIELD(sell_protect_tools)},
     {"AutoSell", "SellProtectQuest", nullptr, NAX_STR_FIELD(sell_protect_quest)},
+    {"AutoSell", "SellProtectCamp", nullptr, NAX_STR_FIELD(sell_protect_camp)},
     {"AutoSell", "SellKeepBestEquip", nullptr, NAX_STR_FIELD(sell_keep_best_equip)},
     {"AutoSell", "SellLearnedPapers", nullptr, NAX_STR_FIELD(sell_learned_papers)},
     {"AutoSell", "SecDefaultSell", nullptr, NAX_STR_FIELD(sec_default_sell)},
@@ -181,13 +184,19 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "CatEquipmentTitle", nullptr, NAX_ARR_FIELD(cat_titles, 0)},
     {"AutoSell", "CatEdiblesTitle", nullptr, NAX_ARR_FIELD(cat_titles, 1)},
     {"AutoSell", "CatMaterialsTitle", nullptr, NAX_ARR_FIELD(cat_titles, 2)},
-    {"AutoSell", "CatSocketsTitle", nullptr, NAX_ARR_FIELD(cat_titles, 3)},
-    {"AutoSell", "CatJunkTitle", nullptr, NAX_ARR_FIELD(cat_titles, 4)},
+    {"AutoSell", "CatCrittersTitle", nullptr, NAX_ARR_FIELD(cat_titles, 3)},
+    {"AutoSell", "CatFishTitle", nullptr, NAX_ARR_FIELD(cat_titles, 4)},
+    {"AutoSell", "CatToolsTitle", nullptr, NAX_ARR_FIELD(cat_titles, 5)},
+    {"AutoSell", "CatSocketsTitle", nullptr, NAX_ARR_FIELD(cat_titles, 6)},
+    {"AutoSell", "CatJunkTitle", nullptr, NAX_ARR_FIELD(cat_titles, 7)},
     {"AutoSell", "CatEquipmentSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 0)},
     {"AutoSell", "CatEdiblesSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 1)},
     {"AutoSell", "CatMaterialsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 2)},
-    {"AutoSell", "CatSocketsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 3)},
-    {"AutoSell", "CatJunkSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 4)},
+    {"AutoSell", "CatCrittersSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 3)},
+    {"AutoSell", "CatFishSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 4)},
+    {"AutoSell", "CatToolsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 5)},
+    {"AutoSell", "CatSocketsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 6)},
+    {"AutoSell", "CatJunkSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 7)},
     {"AutoSell", "SellRuleKeepAll", nullptr, NAX_ARR_FIELD(sell_rules, 0)},
     {"AutoSell", "SellRuleBelowUncommon", nullptr, NAX_ARR_FIELD(sell_rules, 1)},
     {"AutoSell", "SellRuleBelowRare", nullptr, NAX_ARR_FIELD(sell_rules, 2)},
@@ -323,6 +332,8 @@ LanguagePack make_builtin_english_pack() {
         L"Live Birds",
         L"Live Fish",
         L"Stop When Full",
+        L"Auto-Butcher Birds",
+        L"Auto-Open Bags & Satchels",
         L"Extract Unmined Ore Veins (No Pickaxe)",
         L"Allow Stealing (Town / Owned Items)",
     };
@@ -337,16 +348,29 @@ LanguagePack make_builtin_english_pack() {
     s.sell_enable_sub_unavail = L"Auto-Sell symbols unavailable for this game binary build.";
     s.sell_protect_tools = L"Keep 1 of Each Tool & Protect Ammo (Sell Extra Tools)";
     s.sell_protect_quest = L"Protect Active Quest Items & Materials";
+    s.sell_protect_camp = L"Protect Camp-Donatable Items (Money, Food, Wood, Stone, Gear)";
     s.sell_keep_best_equip = L"Keep Best Gear per Type (Spear, Bow, etc.)";
     s.sell_learned_papers = L"Sell Learned Papers, Books & Recipes (Sellable Only)";
     s.sec_default_sell = L"DEFAULT SELL THRESHOLD";
     s.default_sell_label = L"Default Sell Rule";
     s.sec_cat_overrides = L"SELL RULES BY CATEGORY";
-    s.cat_titles = {L"Equipment", L"Edibles", L"Materials & Critters", L"Sockets & Jewels", L"Junk & Valuables"};
+    s.cat_titles = {
+        L"Equipment",
+        L"Edibles",
+        L"Crafting Materials",
+        L"Critters",
+        L"Fish",
+        L"Tools & Utility",
+        L"Sockets & Jewels",
+        L"Junk & Valuables",
+    };
     s.cat_subtitles = {
         L"Weapons, Armor, Shields, Accessories",
         L"Food & Potions",
-        L"Crafting, Fish, Insects, Extra Tools",
+        L"Ores, Wood, Refining & Crafting Materials",
+        L"Insects, Amphibians & Small Animals",
+        L"Caught Fish & Aquatic Critters",
+        L"Extra Tools, Rods, Lanterns, Ammo & Bombs",
         L"Socket Crystals & Jewels (Kept by Default)",
         L"Vendor Junk & DreamStars",
     };
@@ -422,6 +446,8 @@ LanguagePack make_builtin_german_pack() {
         L"Lebende Vögel",
         L"Lebende Fische",
         L"Bei vollem Inventar aus",
+        L"Vögel automatisch zerlegen",
+        L"Beutel & Taschen öffnen",
         L"Unabgebaute Erzadern extrahieren",
         L"Diebstahl erlauben (Stadt / Besitz)",
     };
@@ -436,16 +462,29 @@ LanguagePack make_builtin_german_pack() {
     s.sell_enable_sub_unavail = L"In dieser Spielversion nicht verfügbar.";
     s.sell_protect_tools = L"Je ein Werkzeug behalten & Munition schützen";
     s.sell_protect_quest = L"Gegenstände für aktive Quests schützen";
+    s.sell_protect_camp = L"Lager-Spendengegenstände schützen (Geld, Nahrung, Holz, Stein)";
     s.sell_keep_best_equip = L"Beste Ausrüstung je Typ behalten";
     s.sell_learned_papers = L"Gelernte Papiere, Bücher & Rezepte verkaufen";
     s.sec_default_sell = L"STANDARDREGEL FÜR DEN VERKAUF";
     s.default_sell_label = L"Verkaufsgrenze";
     s.sec_cat_overrides = L"VERKAUFSREGELN NACH KATEGORIE";
-    s.cat_titles = {L"Ausrüstung", L"Nahrung & Tränke", L"Material & Kleintiere", L"Sockel & Juwelen", L"Tand & Wertsachen"};
+    s.cat_titles = {
+        L"Ausrüstung",
+        L"Nahrung & Tränke",
+        L"Handwerksmaterial",
+        L"Kleintiere",
+        L"Fische",
+        L"Werkzeuge & Zubehör",
+        L"Sockel & Juwelen",
+        L"Tand & Wertsachen",
+    };
     s.cat_subtitles = {
         L"Waffen, Rüstung, Schilde, Schmuck",
         L"Lebensmittel und Tränke",
-        L"Fische, Insekten, übrige Werkzeuge",
+        L"Erze, Holz, Veredelungs- & Handwerksmaterial",
+        L"Insekten, Amphibien & Kleintiere",
+        L"Gefangene Fische & Wassertiere",
+        L"Übrige Werkzeuge, Angeln, Laternen, Munition",
         L"Sockel-Kristalle & Juwelen (Standard: Behalten)",
         L"Tand & Traumsterne",
     };

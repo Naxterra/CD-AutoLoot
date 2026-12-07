@@ -44,6 +44,7 @@ struct ResolvedSymbols {
     void** g_multichange_static_info_mgr = nullptr;
     void** g_item_group_info_mgr = nullptr;
     void** g_tribe_info_mgr = nullptr;
+    void** g_item_use_info_mgr = nullptr;
 
     // Native game functions
     uintptr_t fn_send_dead_body_loot = 0;
@@ -80,6 +81,10 @@ struct ResolvedSymbols {
     uintptr_t fn_reset_add_entry = 0;
     uintptr_t fn_embed_item_add_entry = 0;
     uintptr_t fn_server_inv_exchange = 0;
+
+    // Native Auto-Use (RandomBox / Bird Butchering / Satchel & Bag Opening)
+    uintptr_t fn_lookup_item_use_info = 0;
+    uintptr_t fn_server_use_random_box = 0;
 
     // StageInfoManager (0x73F3E88) for resolving world coordinates of nearby untaken quests
     void** g_stage_info_mgr = nullptr;
@@ -175,6 +180,24 @@ struct ResolvedSymbols {
                fn_embed_item_add_entry != 0 &&
                fn_server_inv_exchange != 0;
     }
+
+    bool can_use_random_box() const noexcept {
+        return can_post_server_tasks() &&
+               can_filter_rarity() &&
+               g_item_use_info_mgr != nullptr &&
+               fn_lookup_item_use_info != 0 &&
+               fn_get_inv_comp != 0 &&
+               fn_server_use_random_box != 0;
+    }
+};
+
+struct UseBoxSweepSummary {
+    uint32_t scanned_slots = 0;
+    uint32_t dispatched_birds = 0;
+    uint32_t dispatched_bags = 0;
+    uint32_t confirmed_birds = 0;
+    uint32_t confirmed_bags = 0;
+    bool world_ready = false;
 };
 
 struct SellSweepSummary {
@@ -232,6 +255,12 @@ public:
     // Drain queued Auto-Sell server feedback (confirmed items/silver and failed slot backoffs).
     void drain_sell_feedback(SellScheduler& sell_scheduler, uint64_t now_ms, SellSweepSummary& summary);
 
+    // Scan Main Inventory (bagType == 1) on the simulation thread and dispatch matching Bird Butcher / Loot Bag tasks.
+    UseBoxSweepSummary run_use_box_sweep(const AutoLootConfig& cfg, UseBoxScheduler& use_scheduler, uint64_t now_ms);
+
+    // Drain queued Auto-Use (Bird Butcher / Loot Bag) server feedback.
+    void drain_use_box_feedback(UseBoxScheduler& use_scheduler, uint64_t now_ms, UseBoxSweepSummary& summary);
+
     // Update post-load world readiness timer (and reset in-flight state on loading screens) regardless of toggles.
     bool update_world_readiness(uint64_t now_ms, bool& out_world_ready, InventoryCapacity& out_inv) noexcept;
 
@@ -276,11 +305,15 @@ private:
         bool is_furniture = false;
         bool unsellable = true;
         bool has_sell_currency = false;
+        bool is_camp_donatable = false;
+        uint32_t rb_use_single_idx = kInvalidItemUseIdx;
+        uint32_t rb_use_all_idx = kInvalidItemUseIdx;
     };
 
     bool lookup_gimmick_static_cached(uint16_t gimmick_key, GimmickStaticCacheEntry& out);
     bool lookup_character_push_item_cached(uint16_t char_key, CharacterCritterCacheEntry& out);
     bool lookup_item_static_cached(uint16_t item_key, ItemStaticCacheEntry& out);
+    bool build_bird_item_cache_once();
     bool build_mission_index_cache_once();
     bool collect_condition_item_keys(const uint8_t* cond_arr, uint32_t cond_count, uint16_t cond_idx,
         uint32_t item_count, std::unordered_set<uint16_t>& out_keys);
@@ -328,6 +361,9 @@ private:
     // Dedupes server-side error diagnostics to one log line per unique (kind, gimmick_key, error_code).
     std::unordered_set<uint64_t> logged_server_errors_;
     std::unordered_set<uint64_t> logged_sell_errors_;
+    std::unordered_set<uint64_t> logged_use_box_errors_;
+    bool bird_item_cache_built_ = false;
+    std::unordered_set<uint16_t> bird_item_keys_;
 };
 
 } // namespace nax

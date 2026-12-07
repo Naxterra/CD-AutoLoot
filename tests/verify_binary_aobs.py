@@ -514,6 +514,26 @@ def run_all(exe_path: str) -> int:
         assert code[ost + 8 : ost + 11] == bytes([0x48, 0x8B, 0x0D])
         assert_writable(rip_rel(code, cva, ost + 8, 3, 7), "g_stage_info_mgr")
 
+        # AOB #19: ItemUseInfoManager (0x73F7A10) + lookupItemUseInfo (0x737380) for Auto-Butcher Birds & Auto-Open Bags.
+        oum = find_unique(
+            code,
+            cva,
+            "41 8B 17 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F 45 C8 48 8B 41 10 0F B6 48 18 83 F9 14",
+        )
+        assert code[oum + 3 : oum + 6] == bytes([0x48, 0x8B, 0x0D])
+        assert code[oum + 10] == 0xE8
+        assert_writable(rip_rel(code, cva, oum + 3, 3, 7), "g_item_use_info_mgr")
+        assert_in_code(rip_rel(code, cva, oum + 10, 1, 5), "fn_lookup_item_use_info")
+
+        # AOB #20: ServerInventoryActorComponent::useRandomBox (0x2F954C0) called from useItem switch case 2.
+        orb = find_unique(
+            code,
+            cva,
+            "48 8B 85 B8 01 00 00 48 89 44 24 38 66 89 5C 24 30 48 8B 85 98 01 00 00 48 8B 00 48 89 44 24 28 66 89 74 24 20 45 8B 0F 44 0F B7 C7 48 8D 95 E4 00 00 00 49 8B CD E8",
+        )
+        assert code[orb + 54] == 0xE8
+        assert_in_code(rip_rel(code, cva, orb + 54, 1, 5), "fn_server_use_random_box")
+
         # Verify all 8 exact MSVC RTTI TypeDescriptor names exist in the executable image.
         with open(exe_path, "rb") as fh:
             full_exe = fh.read()

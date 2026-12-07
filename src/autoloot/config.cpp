@@ -533,6 +533,9 @@ void clamp_config(AutoLootConfig& cfg) noexcept {
     clamp_override(cfg.sell_equipment_below_rarity);
     clamp_override(cfg.sell_edibles_below_rarity);
     clamp_override(cfg.sell_materials_below_rarity);
+    clamp_override(cfg.sell_critters_below_rarity);
+    clamp_override(cfg.sell_fish_below_rarity);
+    clamp_override(cfg.sell_tools_below_rarity);
     if (cfg.sell_sockets_below_rarity != kSellRuleUseDefault &&
         cfg.sell_sockets_below_rarity > kMaxSellBelowValue) {
         cfg.sell_sockets_below_rarity = kSellBelowOff;
@@ -614,6 +617,10 @@ AutoLootConfig parse_config_text(std::string_view text) {
     bool seen_loot_ores_and_wood = false;
     bool seen_loot_birds = false;
     bool seen_loot_fish = false;
+    bool seen_sell_materials = false;
+    bool seen_sell_critters = false;
+    bool seen_sell_fish = false;
+    bool seen_sell_tools = false;
     std::istringstream iss{std::string(text)};
     std::string line;
     while (std::getline(iss, line)) {
@@ -660,6 +667,10 @@ AutoLootConfig parse_config_text(std::string_view text) {
         } else if (key == "lootfish") {
             cfg.loot_fish = parse_bool(val, cfg.loot_fish);
             seen_loot_fish = true;
+        } else if (key == "autobutcherbirds") {
+            cfg.auto_butcher_birds = parse_bool(val, cfg.auto_butcher_birds);
+        } else if (key == "autoopenlootbags") {
+            cfg.auto_open_loot_bags = parse_bool(val, cfg.auto_open_loot_bags);
         }
         else if (key == "minrarity") cfg.min_rarity = parse_rarity(val, cfg.min_rarity);
         else if (key == "stopwheninventoryfull") cfg.stop_when_inventory_full = parse_bool(val, cfg.stop_when_inventory_full);
@@ -670,6 +681,7 @@ AutoLootConfig parse_config_text(std::string_view text) {
         } else if (key == "autosellenabled") cfg.auto_sell_enabled = parse_bool(val, cfg.auto_sell_enabled);
         else if (key == "protecttoolsandutility") cfg.protect_tools_and_utility = parse_bool(val, cfg.protect_tools_and_utility);
         else if (key == "protectactivequestitems") cfg.protect_active_quest_items = parse_bool(val, cfg.protect_active_quest_items);
+        else if (key == "protectcampdonationitems") cfg.protect_camp_donation_items = parse_bool(val, cfg.protect_camp_donation_items);
         else if (key == "keepbestequipmentpertype") cfg.keep_best_equipment_per_type = parse_bool(val, cfg.keep_best_equipment_per_type);
         else if (key == "selllearnedpapers") cfg.sell_learned_papers = parse_bool(val, cfg.sell_learned_papers);
         else if (key == "sellintervalms") cfg.sell_interval_ms = parse_u32(val, cfg.sell_interval_ms);
@@ -682,6 +694,16 @@ AutoLootConfig parse_config_text(std::string_view text) {
             cfg.sell_edibles_below_rarity = parse_sell_rule(val, cfg.sell_edibles_below_rarity, true);
         } else if (key == "sellmaterialsbelowrarity") {
             cfg.sell_materials_below_rarity = parse_sell_rule(val, cfg.sell_materials_below_rarity, true);
+            seen_sell_materials = true;
+        } else if (key == "sellcrittersbelowrarity") {
+            cfg.sell_critters_below_rarity = parse_sell_rule(val, cfg.sell_critters_below_rarity, true);
+            seen_sell_critters = true;
+        } else if (key == "sellfishbelowrarity") {
+            cfg.sell_fish_below_rarity = parse_sell_rule(val, cfg.sell_fish_below_rarity, true);
+            seen_sell_fish = true;
+        } else if (key == "selltoolsbelowrarity") {
+            cfg.sell_tools_below_rarity = parse_sell_rule(val, cfg.sell_tools_below_rarity, true);
+            seen_sell_tools = true;
         } else if (key == "sellsocketsbelowrarity") {
             cfg.sell_sockets_below_rarity = parse_sell_rule(val, cfg.sell_sockets_below_rarity, true);
         } else if (key == "selljunkbelowrarity") {
@@ -715,6 +737,13 @@ AutoLootConfig parse_config_text(std::string_view text) {
         // Legacy INI upgrade safety: if an existing NaxAutoLoot.ini predates LootFish,
         // inherit LootCritters so disabling critters never silently re-enables live fish looting.
         cfg.loot_fish = cfg.loot_critters;
+    }
+    if (seen_sell_materials) {
+        // Legacy INI upgrade safety: if an existing INI set SellMaterialsBelowRarity before
+        // Critters, Fish, and Tools were split out, inherit that rule for any unspecified split key.
+        if (!seen_sell_critters) cfg.sell_critters_below_rarity = cfg.sell_materials_below_rarity;
+        if (!seen_sell_fish) cfg.sell_fish_below_rarity = cfg.sell_materials_below_rarity;
+        if (!seen_sell_tools) cfg.sell_tools_below_rarity = cfg.sell_materials_below_rarity;
     }
     clamp_config(cfg);
     return cfg;
@@ -765,7 +794,11 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "; Catch live birds directly into inventory (set 0 to leave birds alone).\n"
         << "LootBirds=" << (clamped.loot_birds ? 1 : 0) << "\n"
         << "; Catch live swimming fish and aquatic critters directly into inventory (set 0 to use your fishing rod).\n"
-        << "LootFish=" << (clamped.loot_fish ? 1 : 0) << "\n\n"
+        << "LootFish=" << (clamped.loot_fish ? 1 : 0) << "\n"
+        << "; Opt-in (default 0): automatically butcher collected birds in Main Inventory so you do not have to butcher them one by one.\n"
+        << "AutoButcherBirds=" << (clamped.auto_butcher_birds ? 1 : 0) << "\n"
+        << "; Opt-in (default 0): automatically open lootable satchels, small bags, coin packs, and ammo packs in Main Inventory.\n"
+        << "AutoOpenLootBags=" << (clamped.auto_open_loot_bags ? 1 : 0) << "\n\n"
         << "[Filters]\n"
         << "; Minimum item rarity for items with known rarity (0=All, 1=Uncommon+, 2=Rare+, 3=Epic+, 4=Legendary+, 5=Mythic).\n"
         << "MinRarity=" << static_cast<unsigned>(clamped.min_rarity) << "\n\n"
@@ -784,6 +817,8 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "ProtectToolsAndUtility=" << (clamped.protect_tools_and_utility ? 1 : 0) << "\n"
         << "; Keep 1 to protect crafting materials and items required by your currently active quests.\n"
         << "ProtectActiveQuestItems=" << (clamped.protect_active_quest_items ? 1 : 0) << "\n"
+        << "; Set 1 to protect items that can be donated to Greymane Camp (Camp Money, Food, Wood, Stone, and Weapon supplies).\n"
+        << "ProtectCampDonationItems=" << (clamped.protect_camp_donation_items ? 1 : 0) << "\n"
         << "; Keep 1 to keep at least one highest-quality item of each weapon/gear type (e.g. Spear, Bow, Shield) across equipped + inventory.\n"
         << "KeepBestEquipmentPerType=" << (clamped.keep_best_equipment_per_type ? 1 : 0) << "\n"
         << "; Set 1 to also auto-sell sellable Papers, Books, and Recipes whose linked Knowledge is already learned.\n"
@@ -799,6 +834,9 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "SellEquipmentBelowRarity=" << format_sell_rule_ini(clamped.sell_equipment_below_rarity, true) << "\n"
         << "SellEdiblesBelowRarity=" << format_sell_rule_ini(clamped.sell_edibles_below_rarity, true) << "\n"
         << "SellMaterialsBelowRarity=" << format_sell_rule_ini(clamped.sell_materials_below_rarity, true) << "\n"
+        << "SellCrittersBelowRarity=" << format_sell_rule_ini(clamped.sell_critters_below_rarity, true) << "\n"
+        << "SellFishBelowRarity=" << format_sell_rule_ini(clamped.sell_fish_below_rarity, true) << "\n"
+        << "SellToolsBelowRarity=" << format_sell_rule_ini(clamped.sell_tools_below_rarity, true) << "\n"
         << "; Sockets and Jewels (eItemType 0x4A) are Common (rarity 0), so default is 0 (Keep All).\n"
         << "SellSocketsBelowRarity=" << format_sell_rule_ini(clamped.sell_sockets_below_rarity, true) << "\n"
         << "SellJunkBelowRarity=" << format_sell_rule_ini(clamped.sell_junk_below_rarity, true) << "\n"

@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.4.3";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.4.3";
+inline constexpr const char* kAutoLootVersionA = "v1.5.0";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.5.0";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -67,6 +67,10 @@ struct AutoLootConfig {
     bool loot_birds = true;
     bool loot_fish = true;
 
+    // Auto-processing for collected inventory items (opt-in, default OFF)
+    bool auto_butcher_birds = false;
+    bool auto_open_loot_bags = false;
+
     // Rarity filter (0=All/Common, 1=Uncommon+, 2=Rare+, 3=Epic+, 4=Legendary+, 5=Mythic)
     uint8_t min_rarity = kMinRarityAll;
 
@@ -79,6 +83,7 @@ struct AutoLootConfig {
     bool auto_sell_enabled = false;
     bool protect_tools_and_utility = true;
     bool protect_active_quest_items = true;
+    bool protect_camp_donation_items = false;
     bool keep_best_equipment_per_type = true;
     bool sell_learned_papers = false;
     uint32_t sell_interval_ms = 1000;
@@ -87,6 +92,9 @@ struct AutoLootConfig {
     uint8_t sell_equipment_below_rarity = kSellRuleUseDefault;
     uint8_t sell_edibles_below_rarity = kSellRuleUseDefault;
     uint8_t sell_materials_below_rarity = kSellRuleUseDefault;
+    uint8_t sell_critters_below_rarity = kSellRuleUseDefault;
+    uint8_t sell_fish_below_rarity = kSellRuleUseDefault;
+    uint8_t sell_tools_below_rarity = kSellRuleUseDefault;
     // Sockets/Jewels (eItemType 0x4A) are all Common (rarity 0) in Crimson Desert, so default to Keep All (0)
     // instead of inheriting Default to prevent accidental liquidation when Default is raised.
     uint8_t sell_sockets_below_rarity = kSellBelowOff;
