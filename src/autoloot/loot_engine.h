@@ -454,17 +454,24 @@ public:
         uint64_t now_ms);
 
     void record_dispatched(uint32_t actor_key, uint64_t now_ms);
+    void record_critter_caught(uint32_t actor_key, uint64_t now_ms);
     void record_backoff(uint32_t actor_key, uint64_t now_ms, uint32_t backoff_ms);
     void prune_expired(uint64_t now_ms, uint32_t cooldown_ms);
     void clear();
 
 private:
+    static constexpr uint64_t kCritterRespawnGraceMs = 15000ULL;
+
     struct CooldownEntry {
         uint64_t last_ms = 0;
         uint32_t min_cooldown_ms = 0;
     };
 
     std::unordered_map<uint32_t, CooldownEntry> last_attempt_;
+    // Tracks actor keys of already-caught live critters/birds/fish mapped to the last timestamp
+    // they were observed continuously alive and visible. Prevents infinite re-catch loops when
+    // TrocTrPushCharacterToInventoryOnceTimer does not despawn or set status bit 0x02 on an actor.
+    std::unordered_map<uint32_t, uint64_t> caught_critters_;
 };
 
 class SellScheduler {

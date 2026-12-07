@@ -1290,6 +1290,24 @@ std::vector<LootScheduler::PlannedAction> LootScheduler::select_actions(
     const AutoLootConfig& cfg,
     float max_distance_units,
     uint64_t now_ms) {
+    if (!caught_critters_.empty()) {
+        for (const auto& cand : candidates) {
+            if (cand.has_catchable_critter) {
+                auto cit = caught_critters_.find(cand.actor_key);
+                if (cit != caught_critters_.end() && now_ms >= cit->second) {
+                    cit->second = now_ms;
+                }
+            }
+        }
+        for (auto it = caught_critters_.begin(); it != caught_critters_.end(); ) {
+            if (now_ms > it->second && (now_ms - it->second) > kCritterRespawnGraceMs) {
+                it = caught_critters_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     std::vector<PlannedAction> planned;
     if (cfg.max_loots_per_tick == 0) {
         return planned;
@@ -1305,6 +1323,9 @@ std::vector<LootScheduler::PlannedAction> LootScheduler::select_actions(
         }
         const LootActionKind kind = classify_candidate(cand, cfg, max_distance_units);
         if (kind == LootActionKind::None) {
+            continue;
+        }
+        if (kind == LootActionKind::Critter && caught_critters_.find(cand.actor_key) != caught_critters_.end()) {
             continue;
         }
         if (!seen_this_tick.insert(cand.actor_key).second) {
@@ -1330,6 +1351,10 @@ void LootScheduler::record_dispatched(uint32_t actor_key, uint64_t now_ms) {
     last_attempt_[actor_key] = CooldownEntry{now_ms, 0u};
 }
 
+void LootScheduler::record_critter_caught(uint32_t actor_key, uint64_t now_ms) {
+    caught_critters_[actor_key] = now_ms;
+}
+
 void LootScheduler::record_backoff(uint32_t actor_key, uint64_t now_ms, uint32_t backoff_ms) {
     last_attempt_[actor_key] = CooldownEntry{now_ms, backoff_ms};
 }
@@ -1346,10 +1371,18 @@ void LootScheduler::prune_expired(uint64_t now_ms, uint32_t cooldown_ms) {
             ++it;
         }
     }
+    for (auto it = caught_critters_.begin(); it != caught_critters_.end(); ) {
+        if (now_ms > it->second && (now_ms - it->second) > kCritterRespawnGraceMs) {
+            it = caught_critters_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void LootScheduler::clear() {
     last_attempt_.clear();
+    caught_critters_.clear();
 }
 
 bool is_valid_server_timer_handler_vtable(

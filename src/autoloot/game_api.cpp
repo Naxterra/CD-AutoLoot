@@ -5826,7 +5826,10 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                     const uint8_t loot_flags = effective_cfg.allow_stealing ? kServerLootFlagAllowStealing : 0u;
                     ok = seh_dispatch_server_direct_loot(syms_, world.self_actor_key, world.self_session_id,
                         act.actor_key, LootActionKind::Critter, act.gimmick_key, loot_flags);
-                    if (ok) ++summary.dispatched_critters;
+                    if (ok) {
+                        ++summary.dispatched_critters;
+                        scheduler.record_critter_caught(act.actor_key, now_ms);
+                    }
                 }
                 break;
             case LootActionKind::None:

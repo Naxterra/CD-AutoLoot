@@ -2647,6 +2647,44 @@ bool dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_stat
     return true;
 }
 
+bool caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence(const char* current_test_name) {
+    nax::AutoLootConfig cfg{};
+    cfg.loot_critters = true;
+    cfg.loot_birds = true;
+    cfg.actor_cooldown_ms = 1500;
+
+    nax::LootCandidate bird{};
+    bird.actor_key = 0xB010AA01u;
+    bird.actor_type = 6;
+    bird.gimmick_key = 1188;
+    bird.distance_units = 8.0f;
+    bird.has_catchable_critter = true;
+    bird.has_known_critter_type = true;
+    bird.is_bird_critter = true;
+    bird.has_known_bird_type = true;
+
+    nax::LootScheduler sched;
+    const auto first = sched.select_actions({bird}, cfg, 25.0f, 10000ULL);
+    CHECK(first.size() == 1u && first[0].kind == nax::LootActionKind::Critter);
+    sched.record_dispatched(bird.actor_key, 10000ULL);
+    sched.record_critter_caught(bird.actor_key, 10000ULL);
+
+    // Even long after actor_cooldown_ms (1.5s) expires, the same bird staying continuously alive
+    // in proximity must never be re-caught.
+    CHECK(sched.select_actions({bird}, cfg, 25.0f, 12000ULL).empty());
+    CHECK(sched.select_actions({bird}, cfg, 25.0f, 20000ULL).empty());
+    CHECK(sched.select_actions({bird}, cfg, 25.0f, 35000ULL).empty());
+    sched.prune_expired(40000ULL, cfg.actor_cooldown_ms);
+    CHECK(sched.select_actions({bird}, cfg, 25.0f, 45000ULL).empty());
+
+    // After the critter is absent/hidden for longer than the 15s respawn grace window,
+    // a genuine respawn is catchable again.
+    CHECK(sched.select_actions({}, cfg, 25.0f, 61000ULL).empty());
+    const auto respawned = sched.select_actions({bird}, cfg, 25.0f, 62000ULL);
+    CHECK(respawned.size() == 1u && respawned[0].actor_key == bird.actor_key);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2722,6 +2760,7 @@ int main(int argc, char** argv) {
     run_test("gold_bars_and_unopened_loot_bags_are_never_auto_sold", gold_bars_and_unopened_loot_bags_are_never_auto_sold);
     run_test("per_category_camp_donation_routing_overrides_camp_guard_and_round_trips", per_category_camp_donation_routing_overrides_camp_guard_and_round_trips);
     run_test("dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items", dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items);
+    run_test("caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence", caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);
