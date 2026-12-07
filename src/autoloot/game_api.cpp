@@ -236,6 +236,7 @@ struct ServerSellOutcome {
     int64_t silver_earned = 0;
     int64_t rep_rate = kRepRateScale;
     uint32_t error_code = 0;
+    bool is_camp_donation = false;
     bool executed = false;
 };
 
@@ -261,6 +262,7 @@ struct ServerFeedbackState {
     size_t failure_count = 0;
 
     uint32_t ok_sold_items = 0;
+    uint32_t ok_donated_items = 0;
     int64_t ok_sold_silver = 0;
     int64_t last_sell_rep_rate = kRepRateScale;
     uint16_t last_sell_store_key = 0xFFFFu;
@@ -277,6 +279,7 @@ ResolvedSymbols g_server_syms{};
 std::atomic<bool> g_server_syms_ready{false};
 std::atomic<bool> g_server_shutdown{false};
 std::atomic<uint32_t> g_general_store_key{kUnresolvedGeneralStore};
+std::atomic<uint32_t> g_camp_store_key{kUnresolvedGeneralStore};
 
 alignas(16) uint8_t g_nax_handler_storage[kMaxServerHandlerSize] = {};
 // Slot [0] holds the MSVC RTTI CompleteObjectLocator (real_vt[-1]); slots [1..] hold vtable entries.
@@ -2536,6 +2539,55 @@ uint16_t seh_resolve_general_store_key(const ResolvedSymbols& syms) noexcept {
     return chosen;
 }
 
+uint16_t seh_resolve_camp_store_key(const ResolvedSymbols& syms) noexcept {
+    const uint32_t cached = g_camp_store_key.load(std::memory_order_acquire);
+    if (cached != kUnresolvedGeneralStore) {
+        return static_cast<uint16_t>(cached);
+    }
+    uint16_t best_key = 0xFFFFu;
+    uint32_t best_camp_hits = 0;
+    bool scan_completed = false;
+    __try {
+        if (syms.g_store_static_info_mgr && syms.fn_lookup_store_static_info) {
+            void* mgr = *syms.g_store_static_info_mgr;
+            if (mgr) {
+                const uint32_t table_count = *reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(mgr) + 0x20);
+                const uint32_t limit = (table_count > 8192u) ? 8192u : table_count;
+                if (limit > 0) {
+                    auto lookup = reinterpret_cast<FnLookupByU16>(syms.fn_lookup_store_static_info);
+                    for (uint32_t k = 0; k < limit; ++k) {
+                        const auto* st = reinterpret_cast<const uint8_t*>(lookup(mgr, static_cast<uint16_t>(k)));
+                        if (!st) continue;
+                        const auto* curr_arr = *reinterpret_cast<const uint16_t* const*>(st + 0x28);
+                        const uint32_t curr_cnt = *reinterpret_cast<const uint32_t*>(st + 0x30);
+                        if (!curr_arr || curr_cnt == 0u || curr_cnt > 32u) continue;
+                        uint32_t camp_hits = 0;
+                        for (uint32_t c = 0; c < curr_cnt; ++c) {
+                            if (is_camp_donation_currency_idx(curr_arr[c])) {
+                                ++camp_hits;
+                            }
+                        }
+                        if (camp_hits >= 3u && camp_hits > best_camp_hits) {
+                            best_camp_hits = camp_hits;
+                            best_key = static_cast<uint16_t>(k);
+                            if (camp_hits >= 5u) {
+                                break;
+                            }
+                        }
+                    }
+                    scan_completed = true;
+                }
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        scan_completed = false;
+    }
+    if (scan_completed && best_key != 0xFFFFu) {
+        g_camp_store_key.store(static_cast<uint32_t>(best_key), std::memory_order_release);
+    }
+    return best_key;
+}
+
 bool seh_begin_server_tx(const ResolvedSymbols& syms, ServerTxScope& out_scope) noexcept {
     out_scope = ServerTxScope{};
     __try {
@@ -2571,6 +2623,7 @@ void seh_end_server_tx(const ServerTxScope& scope) noexcept {
 
 struct PreparedSellPricing {
     bool valid = false;
+    bool is_camp_donation = false;
     uint16_t currency_key = 0xFFFFu;
     uint16_t store_key = 0xFFFFu;
     uint16_t region_key = 0xFFFFu;
@@ -2668,6 +2721,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         const bool sell_learned_papers = (req.flags & kServerSellFlagSellLearnedPapers) != 0;
         const bool protect_camp_donation = (req.flags & kServerSellFlagProtectCampDonation) != 0;
         const bool protect_loot_bags = (req.flags & kServerSellFlagProtectLootBags) != 0;
+        const bool want_camp_donate = (req.flags & kServerSellFlagDonateToCamp) != 0;
         bool has_other_tool_copy = false;
         if (item_static && protect_tools && is_deduplicable_tool_item(item_static[0x38], live_key) &&
             main_bag_items && main_bag_count > 0) {
@@ -2738,7 +2792,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         }
         if (!item_static || item_static[0x22] != 0 ||
             *reinterpret_cast<const uint32_t*>(item_static + 0x1A0) == 0 ||
-            (protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
+            (!want_camp_donate && protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
             live_is_loot_bag ||
             !is_server_sell_category_allowed(item_static[0x38], live_category_idx, live_has_kn_link, sell_learned_papers, live_kn_learned) ||
             !is_server_tool_sell_allowed(item_static[0x38], live_key, protect_tools, has_other_tool_copy)) {
@@ -2746,20 +2800,36 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
             return false;
         }
 
-        uint16_t store_key = seh_resolve_general_store_key(syms);
-        uint16_t currency_key = 0xFFFFu;
         auto fn_get_curr = reinterpret_cast<FnGetItemSellCurrency>(syms.fn_get_item_sell_currency);
-        if (!fn_get_curr(item_static, store_key, &currency_key) || currency_key == 0xFFFFu) {
-            if (store_key != 0xFFFFu) {
-                store_key = 0xFFFFu;
-                currency_key = 0xFFFFu;
-                if (!fn_get_curr(item_static, store_key, &currency_key) || currency_key == 0xFFFFu) {
+        uint16_t store_key = 0xFFFFu;
+        uint16_t currency_key = 0xFFFFu;
+        bool is_camp_donation = false;
+        if (want_camp_donate) {
+            const uint16_t camp_store = seh_resolve_camp_store_key(syms);
+            if (camp_store != 0xFFFFu) {
+                uint16_t camp_curr = 0xFFFFu;
+                if (fn_get_curr(item_static, camp_store, &camp_curr) &&
+                    is_camp_donation_currency_idx(camp_curr)) {
+                    store_key = camp_store;
+                    currency_key = camp_curr;
+                    is_camp_donation = true;
+                }
+            }
+        }
+        if (!is_camp_donation) {
+            store_key = seh_resolve_general_store_key(syms);
+            if (!fn_get_curr(item_static, store_key, &currency_key) || currency_key == 0xFFFFu) {
+                if (store_key != 0xFFFFu) {
+                    store_key = 0xFFFFu;
+                    currency_key = 0xFFFFu;
+                    if (!fn_get_curr(item_static, store_key, &currency_key) || currency_key == 0xFFFFu) {
+                        out.fail_code = 0xE000010Du;
+                        return false;
+                    }
+                } else {
                     out.fail_code = 0xE000010Du;
                     return false;
                 }
-            } else {
-                out.fail_code = 0xE000010Du;
-                return false;
             }
         }
 
@@ -2793,6 +2863,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         }
 
         out.valid = true;
+        out.is_camp_donation = is_camp_donation;
         out.currency_key = currency_key;
         out.store_key = store_key;
         out.region_key = region_key;
@@ -2906,7 +2977,8 @@ void execute_server_sell_task(const ResolvedSymbols& syms, void* self_player,
     out.region_key = pricing.region_key;
     out.count = pricing.count;
     out.rep_rate = pricing.rep_rate;
-    out.silver_earned = pricing.total_payout;
+    out.is_camp_donation = pricing.is_camp_donation;
+    out.silver_earned = pricing.is_camp_donation ? 0 : pricing.total_payout;
 
     ServerTxScope tx_scope{};
     if (!seh_begin_server_tx(syms, tx_scope)) {
@@ -3314,10 +3386,14 @@ uint32_t* __fastcall nax_server_loot_callback(void* /*handler*/, uint32_t* out_e
                 auto& fb = server_feedback();
                 std::lock_guard<std::mutex> lock(fb.mutex);
                 if (sell_out.executed && sell_out.error_code == 0) {
-                    ++fb.ok_sold_items;
-                    fb.ok_sold_silver += sell_out.silver_earned;
-                    fb.last_sell_rep_rate = sell_out.rep_rate;
-                    fb.last_sell_store_key = sell_out.store_key;
+                    if (sell_out.is_camp_donation) {
+                        ++fb.ok_donated_items;
+                    } else {
+                        ++fb.ok_sold_items;
+                        fb.ok_sold_silver += sell_out.silver_earned;
+                        fb.last_sell_rep_rate = sell_out.rep_rate;
+                        fb.last_sell_store_key = sell_out.store_key;
+                    }
                 } else if (fb.sell_failure_count < kMaxServerFeedbackFailures) {
                     fb.sell_failures[fb.sell_failure_count++] = sell_out;
                 }
@@ -4242,6 +4318,7 @@ bool GameBridge::initialize(uintptr_t module_base) {
 
     g_server_syms = syms_;
     g_general_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
+    g_camp_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_server_shutdown.store(false, std::memory_order_release);
     g_server_syms_ready.store(true, std::memory_order_release);
 
@@ -4951,6 +5028,7 @@ void GameBridge::collect_equipped_best_rarity(const void* self_player_actor, uin
 
 void GameBridge::drain_sell_feedback(SellScheduler& sell_scheduler, uint64_t now_ms, SellSweepSummary& summary) {
     uint32_t ok_items = 0;
+    uint32_t ok_donations = 0;
     int64_t ok_silver = 0;
     int64_t last_rate = kRepRateScale;
     uint16_t last_store = 0xFFFFu;
@@ -4961,10 +5039,12 @@ void GameBridge::drain_sell_feedback(SellScheduler& sell_scheduler, uint64_t now
         auto& fb = server_feedback();
         std::lock_guard<std::mutex> lock(fb.mutex);
         ok_items = fb.ok_sold_items;
+        ok_donations = fb.ok_donated_items;
         ok_silver = fb.ok_sold_silver;
         last_rate = fb.last_sell_rep_rate;
         last_store = fb.last_sell_store_key;
         fb.ok_sold_items = 0;
+        fb.ok_donated_items = 0;
         fb.ok_sold_silver = 0;
         failure_count = fb.sell_failure_count;
         if (failure_count > 0) {
@@ -4974,6 +5054,7 @@ void GameBridge::drain_sell_feedback(SellScheduler& sell_scheduler, uint64_t now
     }
 
     summary.confirmed_sells += ok_items;
+    summary.confirmed_donations += ok_donations;
     summary.confirmed_silver += ok_silver;
     summary.last_rep_rate = last_rate;
     summary.general_store_key = last_store;
@@ -5158,8 +5239,9 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         (eff_cfg.protect_camp_donation_items ? kServerSellFlagProtectCampDonation : 0u) |
         (eff_cfg.auto_open_loot_bags ? kServerSellFlagProtectLootBags : 0u);
     for (const auto& act : planned) {
+        const uint8_t item_flags = sell_flags | (act.donate_to_camp ? kServerSellFlagDonateToCamp : 0u);
         if (seh_dispatch_server_sell(syms_, world.self_actor_key, world.self_session_id,
-                act.slot_no, act.item_key, act.count, sell_flags)) {
+                act.slot_no, act.item_key, act.count, item_flags)) {
             sell_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms);
             ++summary.dispatched_sells;
         }

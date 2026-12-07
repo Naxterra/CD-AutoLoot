@@ -2478,6 +2478,61 @@ bool gold_bars_and_unopened_loot_bags_are_never_auto_sold(const char* current_te
     return true;
 }
 
+bool per_category_camp_donation_routing_overrides_camp_guard_and_round_trips(const char* current_test_name) {
+    nax::AutoLootConfig cfg{};
+    cfg.sell_default_below_rarity = nax::kSellBelowLegendary;
+    cfg.protect_camp_donation_items = true;
+    cfg.donate_materials_to_camp = true;
+    cfg.donate_critters_to_camp = true;
+    cfg.donate_fish_to_camp = false;
+
+    CHECK(nax::should_donate_category_to_camp(nax::AutoSellCategory::Materials, cfg));
+    CHECK(nax::should_donate_category_to_camp(nax::AutoSellCategory::Critters, cfg));
+    CHECK(!nax::should_donate_category_to_camp(nax::AutoSellCategory::Fish, cfg));
+    CHECK(!nax::should_donate_category_to_camp(nax::AutoSellCategory::Protected, cfg));
+
+    auto make_item = [](uint16_t slot, uint16_t key, uint8_t type, bool camp) {
+        nax::SellCandidate c{};
+        c.slot_no = slot;
+        c.item_key = key;
+        c.count = 5;
+        c.item_type = type;
+        c.item_rarity = 0;
+        c.unsellable = false;
+        c.has_sell_currency = true;
+        c.is_camp_donatable = camp;
+        c.static_info_resolved = true;
+        return c;
+    };
+
+    const auto wood = make_item(1, 1338, 0x1F, true);        // Materials -> CAMP (bypasses ProtectCampDonationItems)
+    const auto non_camp_mat = make_item(2, 1300, 0x1F, false); // Materials without camp currency -> falls back to Silver
+    const auto fish = make_item(3, 1434, 0x10, true);        // Fish -> SELL, blocked by ProtectCampDonationItems=1
+
+    nax::SellScheduler sched;
+    const auto planned = sched.select_sells({wood, non_camp_mat, fish}, cfg, 10000ULL, 2000u);
+    CHECK(planned.size() == 2u);
+    CHECK(planned[0].item_key == 1338 && planned[0].donate_to_camp);
+    CHECK(planned[1].item_key == 1300 && !planned[1].donate_to_camp);
+
+    // INI round-trip preserves all 8 per-category camp donation flags.
+    cfg.donate_equipment_to_camp = true;
+    cfg.donate_edibles_to_camp = true;
+    cfg.donate_tools_to_camp = true;
+    cfg.donate_sockets_to_camp = true;
+    cfg.donate_junk_to_camp = true;
+    const auto rt = nax::parse_config_text(nax::build_default_config_ini(cfg));
+    CHECK(rt.donate_equipment_to_camp);
+    CHECK(rt.donate_edibles_to_camp);
+    CHECK(rt.donate_materials_to_camp);
+    CHECK(rt.donate_critters_to_camp);
+    CHECK(!rt.donate_fish_to_camp);
+    CHECK(rt.donate_tools_to_camp);
+    CHECK(rt.donate_sockets_to_camp);
+    CHECK(rt.donate_junk_to_camp);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2551,6 +2606,7 @@ int main(int argc, char** argv) {
     run_test("split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip", split_auto_sell_categories_and_camp_donation_guard_isolate_and_round_trip);
     run_test("auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards", auto_butcher_birds_and_auto_open_loot_bags_enforce_whitelist_and_safety_guards);
     run_test("gold_bars_and_unopened_loot_bags_are_never_auto_sold", gold_bars_and_unopened_loot_bags_are_never_auto_sold);
+    run_test("per_category_camp_donation_routing_overrides_camp_guard_and_round_trips", per_category_camp_donation_routing_overrides_camp_guard_and_round_trips);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

@@ -708,6 +708,22 @@ AutoLootConfig parse_config_text(std::string_view text) {
             cfg.sell_sockets_below_rarity = parse_sell_rule(val, cfg.sell_sockets_below_rarity, true);
         } else if (key == "selljunkbelowrarity") {
             cfg.sell_junk_below_rarity = parse_sell_rule(val, cfg.sell_junk_below_rarity, true);
+        } else if (key == "donateequipmenttocamp") {
+            cfg.donate_equipment_to_camp = parse_bool(val, cfg.donate_equipment_to_camp);
+        } else if (key == "donateediblestocamp") {
+            cfg.donate_edibles_to_camp = parse_bool(val, cfg.donate_edibles_to_camp);
+        } else if (key == "donatematerialstocamp") {
+            cfg.donate_materials_to_camp = parse_bool(val, cfg.donate_materials_to_camp);
+        } else if (key == "donatecritterstocamp") {
+            cfg.donate_critters_to_camp = parse_bool(val, cfg.donate_critters_to_camp);
+        } else if (key == "donatefishtocamp") {
+            cfg.donate_fish_to_camp = parse_bool(val, cfg.donate_fish_to_camp);
+        } else if (key == "donatetoolstocamp") {
+            cfg.donate_tools_to_camp = parse_bool(val, cfg.donate_tools_to_camp);
+        } else if (key == "donatesocketstocamp") {
+            cfg.donate_sockets_to_camp = parse_bool(val, cfg.donate_sockets_to_camp);
+        } else if (key == "donatejunktocamp") {
+            cfg.donate_junk_to_camp = parse_bool(val, cfg.donate_junk_to_camp);
         } else if (key == "sellexcludeitemkeys") {
             cfg.sell_exclude_item_keys = parse_u16_key_list(val);
         } else if (key == "hotkeymenu") cfg.hotkey_menu = parse_hotkey(val, cfg.hotkey_menu);
@@ -840,6 +856,15 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "; Sockets and Jewels (eItemType 0x4A) are Common (rarity 0), so default is 0 (Keep All).\n"
         << "SellSocketsBelowRarity=" << format_sell_rule_ini(clamped.sell_sockets_below_rarity, true) << "\n"
         << "SellJunkBelowRarity=" << format_sell_rule_ini(clamped.sell_junk_below_rarity, true) << "\n"
+        << "; Per-category Greymane Camp Donation routing (0=Sell for Silver, 1=Donate to Camp via Store_Camp_Storage with Silver fallback).\n"
+        << "DonateEquipmentToCamp=" << (clamped.donate_equipment_to_camp ? 1 : 0) << "\n"
+        << "DonateEdiblesToCamp=" << (clamped.donate_edibles_to_camp ? 1 : 0) << "\n"
+        << "DonateMaterialsToCamp=" << (clamped.donate_materials_to_camp ? 1 : 0) << "\n"
+        << "DonateCrittersToCamp=" << (clamped.donate_critters_to_camp ? 1 : 0) << "\n"
+        << "DonateFishToCamp=" << (clamped.donate_fish_to_camp ? 1 : 0) << "\n"
+        << "DonateToolsToCamp=" << (clamped.donate_tools_to_camp ? 1 : 0) << "\n"
+        << "DonateSocketsToCamp=" << (clamped.donate_sockets_to_camp ? 1 : 0) << "\n"
+        << "DonateJunkToCamp=" << (clamped.donate_junk_to_camp ? 1 : 0) << "\n"
         << "; Optional comma-separated ItemKey IDs to always exclude from Auto-Sell (e.g. 32499,32500).\n"
         << "SellExcludeItemKeys=" << format_u16_key_list(clamped.sell_exclude_item_keys) << "\n\n"
         << "[Hotkeys]\n"

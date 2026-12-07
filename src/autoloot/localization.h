@@ -46,6 +46,8 @@ struct UiStrings {
     std::array<std::wstring, 8> cat_subtitles;
     std::array<std::wstring, 7> sell_rules;
     std::wstring sell_def_fmt;
+    std::wstring sell_mode_sell;
+    std::wstring sell_mode_camp;
     std::wstring sec_protected;
     std::wstring protected_body;
     std::wstring stats_fmt;

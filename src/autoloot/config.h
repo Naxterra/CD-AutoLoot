@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.5.1";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.5.1";
+inline constexpr const char* kAutoLootVersionA = "v1.6.0";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.6.0";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -99,6 +99,15 @@ struct AutoLootConfig {
     // instead of inheriting Default to prevent accidental liquidation when Default is raised.
     uint8_t sell_sockets_below_rarity = kSellBelowOff;
     uint8_t sell_junk_below_rarity = kSellRuleUseDefault;
+    // Per-category Greymane Camp Donation routing (default false = Sell for Silver; true = Donate to Camp via Store_Camp_Storage, falling back to Silver if item has no camp currency).
+    bool donate_equipment_to_camp = false;
+    bool donate_edibles_to_camp = false;
+    bool donate_materials_to_camp = false;
+    bool donate_critters_to_camp = false;
+    bool donate_fish_to_camp = false;
+    bool donate_tools_to_camp = false;
+    bool donate_sockets_to_camp = false;
+    bool donate_junk_to_camp = false;
     // Optional custom item_key exclusion list (sorted, deduplicated, up to 256 keys).
     std::vector<uint16_t> sell_exclude_item_keys;
 

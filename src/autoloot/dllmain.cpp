@@ -177,20 +177,27 @@ void publish_overlay_status(bool world_ready, bool paused_inv_full, const nax::I
 }
 
 void record_confirmed_sell_feedback(const nax::SellSweepSummary& sell) {
-    if (sell.confirmed_sells == 0) {
+    if (sell.confirmed_sells == 0 && sell.confirmed_donations == 0) {
         return;
     }
-    g_session_sold_items += sell.confirmed_sells;
-    g_session_sold_silver += sell.confirmed_silver;
-    g_last_rep_rate = sell.last_rep_rate;
-    nax::Logger::instance().info(
-        "Auto-Sold %u stack(s) for +%lld Silver (repRate=%.2f%% store=%u session=%u/%lld).",
-        sell.confirmed_sells,
-        static_cast<long long>(sell.confirmed_silver),
-        static_cast<double>(sell.last_rep_rate) / 10000.0,
-        static_cast<unsigned>(sell.general_store_key),
-        g_session_sold_items,
-        static_cast<long long>(g_session_sold_silver));
+    if (sell.confirmed_sells > 0) {
+        g_session_sold_items += sell.confirmed_sells;
+        g_session_sold_silver += sell.confirmed_silver;
+        g_last_rep_rate = sell.last_rep_rate;
+        nax::Logger::instance().info(
+            "Auto-Sold %u stack(s) for +%lld Silver (repRate=%.2f%% store=%u session=%u/%lld).",
+            sell.confirmed_sells,
+            static_cast<long long>(sell.confirmed_silver),
+            static_cast<double>(sell.last_rep_rate) / 10000.0,
+            static_cast<unsigned>(sell.general_store_key),
+            g_session_sold_items,
+            static_cast<long long>(g_session_sold_silver));
+    }
+    if (sell.confirmed_donations > 0) {
+        nax::Logger::instance().info(
+            "Auto-Donated %u stack(s) to Greymane Camp via Store_Camp_Storage.",
+            sell.confirmed_donations);
+    }
     bool wr = false;
     nax::InventoryCapacity inv{};
     g_bridge.probe_world_and_inventory(wr, inv);

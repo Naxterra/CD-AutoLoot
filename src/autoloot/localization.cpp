@@ -205,6 +205,8 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "SellRuleBelowMythic", nullptr, NAX_ARR_FIELD(sell_rules, 5)},
     {"AutoSell", "SellRuleSellAll", nullptr, NAX_ARR_FIELD(sell_rules, 6)},
     {"AutoSell", "SellDefFmt", "Placeholders: {rule}", NAX_STR_FIELD(sell_def_fmt)},
+    {"AutoSell", "SellModeSell", nullptr, NAX_STR_FIELD(sell_mode_sell)},
+    {"AutoSell", "SellModeCamp", nullptr, NAX_STR_FIELD(sell_mode_camp)},
     {"AutoSell", "SecProtected", nullptr, NAX_STR_FIELD(sec_protected)},
     {"AutoSell", "ProtectedBody", nullptr, NAX_STR_FIELD(protected_body)},
     {"AutoSell", "StatsFmt", "Placeholders: {sold}, {silver}, {rate}", NAX_STR_FIELD(stats_fmt)},
@@ -376,6 +378,8 @@ LanguagePack make_builtin_english_pack() {
     };
     s.sell_rules = {L"Keep All", L"< Uncommon", L"< Rare", L"< Epic", L"< Legendary", L"< Mythic", L"Sell All"};
     s.sell_def_fmt = L"Def ({rule})";
+    s.sell_mode_sell = L"SELL";
+    s.sell_mode_camp = L"CAMP";
     s.sec_protected = L"ALWAYS PROTECTED (NEVER SOLD)";
     s.protected_body = L"Equipped gear, locked items, unsellables, quest items, keys, money, unread/unlinked papers, permits, trade goods & SellExcludeItemKeys.";
     s.stats_fmt = L"Session Sold: {sold} stack(s)   |   Earned: +{silver} Silver   |   Rep Rate: {rate}%";
@@ -490,6 +494,8 @@ LanguagePack make_builtin_german_pack() {
     };
     s.sell_rules = {L"Alles behalten", L"< Ungew.", L"< Selten", L"< Episch", L"< Legendär", L"< Mythisch", L"Alles verkaufen"};
     s.sell_def_fmt = L"Std. ({rule})";
+    s.sell_mode_sell = L"VERK.";
+    s.sell_mode_camp = L"LAGER";
     s.sec_protected = L"VOM VERKAUF AUSGESCHLOSSEN";
     s.protected_body = L"Ausgerüstete, gesperrte und unverkäufliche Gegenstände, Questgegenstände, Schlüssel, Geld, ungelesene Papiere, Genehmigungen, Handelswaren und SellExcludeItemKeys.";
     s.stats_fmt = L"Verkauft: {sold} Stapel   |   Erlös: +{silver} Silber   |   Preisfaktor: {rate}%";

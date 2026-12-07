@@ -204,6 +204,7 @@ struct SellSweepSummary {
     uint32_t scanned_slots = 0;
     uint32_t dispatched_sells = 0;
     uint32_t confirmed_sells = 0;
+    uint32_t confirmed_donations = 0;
     int64_t confirmed_silver = 0;
     int64_t last_rep_rate = 1000000;
     uint16_t general_store_key = 0xFFFFu;

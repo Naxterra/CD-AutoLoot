@@ -231,6 +231,7 @@ constexpr uint8_t kServerSellFlagProtectTools = 0x01u;
 constexpr uint8_t kServerSellFlagSellLearnedPapers = 0x02u;
 constexpr uint8_t kServerSellFlagProtectCampDonation = 0x04u;
 constexpr uint8_t kServerSellFlagProtectLootBags = 0x08u;
+constexpr uint8_t kServerSellFlagDonateToCamp = 0x10u;
 constexpr uint8_t kServerUseBoxFlagOpenAll = 0x01u;
 constexpr uint8_t kServerUseBoxFlagIsBird = 0x02u;
 constexpr uint8_t kServerUseBoxFlagIsLootBag = 0x04u;
@@ -342,6 +343,7 @@ bool is_server_tool_sell_allowed(uint8_t item_type, uint16_t item_key, bool prot
 bool is_item_key_excluded_from_sell(uint16_t item_key, const AutoLootConfig& cfg) noexcept;
 AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx = 0xFFFFu) noexcept;
 uint8_t resolve_sell_threshold(AutoSellCategory cat, const AutoLootConfig& cfg) noexcept;
+bool should_donate_category_to_camp(AutoSellCategory cat, const AutoLootConfig& cfg) noexcept;
 void mark_duplicate_tools_sellable(std::vector<SellCandidate>& items);
 void mark_best_equipment_per_type_protected(
     std::vector<SellCandidate>& items,
@@ -466,6 +468,7 @@ public:
         uint16_t item_key = 0xFFFFu;
         int64_t count = 0;
         AutoSellCategory category = AutoSellCategory::Protected;
+        bool donate_to_camp = false;
     };
 
     std::vector<PlannedSell> select_sells(

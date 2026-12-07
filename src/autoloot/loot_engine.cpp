@@ -446,6 +446,22 @@ uint8_t resolve_sell_threshold(AutoSellCategory cat, const AutoLootConfig& cfg) 
     return (rule <= kMaxSellBelowValue) ? rule : kSellBelowOff;
 }
 
+bool should_donate_category_to_camp(AutoSellCategory cat, const AutoLootConfig& cfg) noexcept {
+    switch (cat) {
+        case AutoSellCategory::Equipment: return cfg.donate_equipment_to_camp;
+        case AutoSellCategory::Edibles: return cfg.donate_edibles_to_camp;
+        case AutoSellCategory::Materials: return cfg.donate_materials_to_camp;
+        case AutoSellCategory::Critters: return cfg.donate_critters_to_camp;
+        case AutoSellCategory::Fish: return cfg.donate_fish_to_camp;
+        case AutoSellCategory::ToolsUtility: return cfg.donate_tools_to_camp;
+        case AutoSellCategory::Sockets: return cfg.donate_sockets_to_camp;
+        case AutoSellCategory::JunkValuables: return cfg.donate_junk_to_camp;
+        case AutoSellCategory::Protected:
+        default:
+            return false;
+    }
+}
+
 void mark_duplicate_tools_sellable(std::vector<SellCandidate>& items) {
     // Fail-closed reset: every slot starts protected as non-duplicate.
     for (auto& cand : items) {
@@ -574,7 +590,9 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     if (cfg.protect_active_quest_items && item.needed_by_active_quest) {
         return false;
     }
-    if (cfg.protect_camp_donation_items && item.is_camp_donatable) {
+    const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx);
+    const bool donate_cat = should_donate_category_to_camp(cat, cfg);
+    if (cfg.protect_camp_donation_items && item.is_camp_donatable && !donate_cat) {
         return false;
     }
     if (cfg.auto_open_loot_bags && item.is_auto_open_loot_bag) {
@@ -586,7 +604,6 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     if (is_item_key_excluded_from_sell(item.item_key, cfg)) {
         return false;
     }
-    const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx);
     if (cat == AutoSellCategory::Protected) {
         if (is_quest_typed_readable_item_type(item.item_type) && item.needed_by_active_quest) {
             return false;
@@ -835,8 +852,9 @@ std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
                 continue;
             }
         }
-        planned.push_back(PlannedSell{item.slot_no, item.item_key, item.count,
-            classify_item_sell_category(item.item_type, item.category_idx)});
+        const AutoSellCategory planned_cat = classify_item_sell_category(item.item_type, item.category_idx);
+        const bool planned_donate = should_donate_category_to_camp(planned_cat, cfg) && item.is_camp_donatable;
+        planned.push_back(PlannedSell{item.slot_no, item.item_key, item.count, planned_cat, planned_donate});
     }
     return planned;
 }

@@ -145,6 +145,7 @@ enum ControlId : int {
     kIdSellCatPrevBase = 520, // 520..527
     kIdSellCatNextBase = 530, // 530..537
     kIdSellCatRowBase = 540,  // 540..547
+    kIdSellCatDonateBase = 550, // 550..557
     kIdBtnSellNow = 560,
     kIdBtnResetSell = 561,
 
@@ -181,6 +182,7 @@ struct LayoutRects {
     RECT sell_default_prev{};
     RECT sell_default_next{};
     RECT sell_cat_row[8]{};
+    RECT sell_cat_donate[8]{};
     RECT sell_cat_prev[8]{};
     RECT sell_cat_next[8]{};
     RECT sell_safety_box{};
@@ -286,6 +288,7 @@ LayoutRects compute_layout() noexcept {
 
     for (int i = 0; i < 8; ++i) {
         l.sell_cat_row[i] = {kPadX, sy, kWinWidth - kPadX, sy + 31};
+        l.sell_cat_donate[i] = {kWinWidth - kPadX - 230, sy + 4, kWinWidth - kPadX - 183, sy + 27};
         l.sell_cat_prev[i] = {kWinWidth - kPadX - 178, sy + 3, kWinWidth - kPadX - 152, sy + 28};
         l.sell_cat_next[i] = {kWinWidth - kPadX - 34, sy + 3, kWinWidth - kPadX - 8, sy + 28};
         sy += 34;
@@ -356,6 +359,7 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         if (pt_in_rect(l.sell_default_next, x, y)) return kIdSellDefaultNext;
         if (pt_in_rect(l.sell_default_row, x, y)) return kIdSellDefaultRow;
         for (int i = 0; i < 8; ++i) {
+            if (pt_in_rect(l.sell_cat_donate[i], x, y)) return kIdSellCatDonateBase + i;
             if (pt_in_rect(l.sell_cat_prev[i], x, y)) return kIdSellCatPrevBase + i;
             if (pt_in_rect(l.sell_cat_next[i], x, y)) return kIdSellCatNextBase + i;
             if (pt_in_rect(l.sell_cat_row[i], x, y)) return kIdSellCatRowBase + i;
@@ -466,6 +470,34 @@ uint8_t category_rule_val(const AutoLootConfig& cfg, int idx) noexcept {
         case 6: return cfg.sell_sockets_below_rarity;
         case 7: return cfg.sell_junk_below_rarity;
         default: return kSellRuleUseDefault;
+    }
+}
+
+bool* category_donate_ptr(AutoLootConfig& cfg, int idx) noexcept {
+    switch (idx) {
+        case 0: return &cfg.donate_equipment_to_camp;
+        case 1: return &cfg.donate_edibles_to_camp;
+        case 2: return &cfg.donate_materials_to_camp;
+        case 3: return &cfg.donate_critters_to_camp;
+        case 4: return &cfg.donate_fish_to_camp;
+        case 5: return &cfg.donate_tools_to_camp;
+        case 6: return &cfg.donate_sockets_to_camp;
+        case 7: return &cfg.donate_junk_to_camp;
+        default: return nullptr;
+    }
+}
+
+bool category_donate_val(const AutoLootConfig& cfg, int idx) noexcept {
+    switch (idx) {
+        case 0: return cfg.donate_equipment_to_camp;
+        case 1: return cfg.donate_edibles_to_camp;
+        case 2: return cfg.donate_materials_to_camp;
+        case 3: return cfg.donate_critters_to_camp;
+        case 4: return cfg.donate_fish_to_camp;
+        case 5: return cfg.donate_tools_to_camp;
+        case 6: return cfg.donate_sockets_to_camp;
+        case 7: return cfg.donate_junk_to_camp;
+        default: return false;
     }
 }
 
@@ -1108,6 +1140,12 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
                 *ptr = step_category_sell_rule(*ptr, 1);
                 changed = true;
             }
+        } else if (id >= kIdSellCatDonateBase && id < kIdSellCatDonateBase + 8) {
+            bool* ptr = category_donate_ptr(cfg_, id - kIdSellCatDonateBase);
+            if (ptr) {
+                *ptr = !(*ptr);
+                changed = true;
+            }
         } else if (id == kIdBtnResetSell) {
             cfg_.auto_sell_enabled = false;
             cfg_.protect_tools_and_utility = true;
@@ -1124,6 +1162,14 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
             cfg_.sell_tools_below_rarity = kSellRuleUseDefault;
             cfg_.sell_sockets_below_rarity = kSellBelowOff;
             cfg_.sell_junk_below_rarity = kSellRuleUseDefault;
+            cfg_.donate_equipment_to_camp = false;
+            cfg_.donate_edibles_to_camp = false;
+            cfg_.donate_materials_to_camp = false;
+            cfg_.donate_critters_to_camp = false;
+            cfg_.donate_fish_to_camp = false;
+            cfg_.donate_tools_to_camp = false;
+            cfg_.donate_sockets_to_camp = false;
+            cfg_.donate_junk_to_camp = false;
             changed = true;
         } else if (id == kIdToggleAudioFeedback) {
             focus_row_ = 6;
@@ -1674,13 +1720,23 @@ void OverlayMenu::paint(HWND hwnd) {
 
             SelectObject(mem_dc, font_body_);
             SetTextColor(mem_dc, kColText);
-            RECT ct{l.sell_cat_row[i].left + 12, l.sell_cat_row[i].top + 1, l.sell_cat_prev[i].left - 6, l.sell_cat_row[i].top + 19};
+            RECT ct{l.sell_cat_row[i].left + 10, l.sell_cat_row[i].top + 1, l.sell_cat_donate[i].left - 6, l.sell_cat_row[i].top + 17};
             DrawTextW(mem_dc, tr.cat_titles[i].c_str(), -1, &ct, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             SelectObject(mem_dc, font_small_);
             SetTextColor(mem_dc, kColMuted);
-            RECT cs{l.sell_cat_row[i].left + 12, l.sell_cat_row[i].top + 18, l.sell_cat_prev[i].left - 6, l.sell_cat_row[i].bottom - 1};
+            RECT cs{l.sell_cat_row[i].left + 10, l.sell_cat_row[i].top + 16, l.sell_cat_donate[i].left - 6, l.sell_cat_row[i].bottom - 1};
             DrawTextW(mem_dc, tr.cat_subtitles[i].c_str(), -1, &cs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+            const bool is_camp = category_donate_val(cfg, i);
+            const bool dhov = (hover_id_ == kIdSellCatDonateBase + i);
+            draw_round_box(mem_dc, l.sell_cat_donate[i],
+                is_camp ? RGB(24, 52, 36) : (dhov ? kColCardHover : kColBg),
+                is_camp ? kColGreen : kColBorder, 5);
+            SelectObject(mem_dc, font_small_);
+            SetTextColor(mem_dc, is_camp ? kColGreen : kColMuted);
+            DrawTextW(mem_dc, (is_camp ? tr.sell_mode_camp : tr.sell_mode_sell).c_str(), -1,
+                const_cast<RECT*>(&l.sell_cat_donate[i]), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 
             draw_round_box(mem_dc, l.sell_cat_prev[i], hover_id_ == kIdSellCatPrevBase + i ? kColCardHover : kColBg, kColBorder, 5);
             draw_round_box(mem_dc, l.sell_cat_next[i], hover_id_ == kIdSellCatNextBase + i ? kColCardHover : kColBg, kColBorder, 5);
