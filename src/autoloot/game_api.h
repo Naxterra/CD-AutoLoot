@@ -81,6 +81,9 @@ struct ResolvedSymbols {
     uintptr_t fn_reset_add_entry = 0;
     uintptr_t fn_embed_item_add_entry = 0;
     uintptr_t fn_server_inv_exchange = 0;
+    // ServerCampActorComponent::addCampDonationItemCount (0x3067880): increments CampDonatedItemCount,
+    // syncs TrocTrAddDonationItemCountToCampListAck, and fires mission event 0x48 for camp donation quests.
+    uintptr_t fn_server_camp_add_donation = 0;
 
     // Native Auto-Use (RandomBox / Bird Butchering / Satchel & Bag Opening)
     uintptr_t fn_lookup_item_use_info = 0;

@@ -408,6 +408,11 @@ def run_all(exe_path: str) -> int:
             code, cva,
             "48 8D 94 24 00 03 00 00 48 8B 8C 24 B0 00 00 00 E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? C6 44 24 68 01 C6 44 24 60 01 66 C7 44 24 58 FF FF C6 44 24 48 00 66 C7 44 24 40 02 00"
         )
+        o_camp_donate = find_unique(
+            code, cva,
+            "48 8B 84 24 80 01 00 00 48 8B 18 8B 40 08 48 69 F8 C8 00 00 00 48 03 FB 48 3B DF 74 29 0F 1F 84 00 00 00 00 00 49 8B 4D 68 4C 8B 43 10 0F B7 53 08 48 8B 49 28 E8 ?? ?? ?? ??"
+        )
+        assert code[o_camp_donate + 0x35] == 0xE8 and assert_in_code(rip_rel(code, cva, o_camp_donate + 0x35, 1, 5), "fn_server_camp_add_donation") is None
         assert code[o_ex + 0x7C] == 0xE8 and assert_in_code(rip_rel(code, cva, o_ex + 0x7C, 1, 5), "fn_inv_exchange") is None
 
         # Active quest required-item guard: g_mission_static_info_mgr

@@ -103,6 +103,7 @@ using FnGetActorRegionKey = void(__fastcall*)(void* transform_comp, uint16_t* ou
 using FnCalcReputationRate = int64_t(__fastcall*)(void* store_comp, uint16_t region_key,
     uint16_t store_key, uint16_t item_key, uint8_t is_buy);
 using FnItemBaseSellPrice = uint8_t(__fastcall*)(const void* item_ptr, uint16_t store_key, int64_t* out_unit_price);
+using FnServerCampAddDonation = void(__fastcall*)(void* camp_comp, uint16_t currency_key, int64_t count);
 using FnApplySellRate = int64_t(__fastcall*)(int64_t base_price, int64_t rate_millionths);
 using FnGetItemSellCurrency = uint8_t(__fastcall*)(const void* item_static_info, uint16_t store_key, uint16_t* out_currency_key);
 using FnGetInvComp = void*(__fastcall*)(void* actor);
@@ -2975,6 +2976,28 @@ void seh_do_server_sell_exchange(const ResolvedSymbols& syms, void* self_player,
     }
 }
 
+void seh_credit_camp_donation_quests(const ResolvedSymbols& syms, void* self_player,
+    uint16_t currency_key, int64_t total_payout) noexcept {
+    if (!self_player || syms.fn_server_camp_add_donation == 0 ||
+        !is_camp_donation_currency_idx(currency_key) || total_payout <= 0) {
+        return;
+    }
+    __try {
+        const auto* self_bytes = reinterpret_cast<const uint8_t*>(self_player);
+        const auto* comps = *reinterpret_cast<const uint8_t* const*>(self_bytes + 0x68);
+        if (!comps) {
+            return;
+        }
+        void* camp_comp = *reinterpret_cast<void* const*>(comps + 0x28);
+        if (!camp_comp) {
+            return;
+        }
+        auto fn_add_donation = reinterpret_cast<FnServerCampAddDonation>(syms.fn_server_camp_add_donation);
+        fn_add_donation(camp_comp, currency_key, total_payout);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 void execute_server_sell_task(const ResolvedSymbols& syms, void* self_player,
     const NaxServerSellPayload& req, ServerSellOutcome& out) noexcept {
     out = ServerSellOutcome{};
@@ -3004,6 +3027,13 @@ void execute_server_sell_task(const ResolvedSymbols& syms, void* self_player,
 
     seh_do_server_sell_exchange(syms, self_player, tx_scope, req, pricing, out);
     seh_end_server_tx(tx_scope);
+
+    // Credit Greymane Camp donation quest counters (CampDonatedItemCount / TrocTrAddDonationItemCountToCampListAck
+    // / mission event 0x48, matching sellItem at 0x305CC7B..0x305CCB0) so faction quests such as
+    // "For a Better Tomorrow" advance alongside the camp resource pools.
+    if (out.executed && out.error_code == 0 && pricing.is_camp_donation && pricing.total_payout > 0) {
+        seh_credit_camp_donation_quests(syms, self_player, pricing.currency_key, pricing.total_payout);
+    }
 }
 
 // Invokes ServerInventoryActorComponent::useRandomBox (0x2F954C0) silently in the background.
@@ -4404,6 +4434,24 @@ bool GameBridge::initialize(uintptr_t module_base) {
     }
     if (syms_.fn_server_use_random_box == 0) {
         Logger::instance().warn("ServerInventoryActorComponent::useRandomBox AOB did not resolve; Auto-Butcher Birds and Auto-Open Loot Bags will remain disabled.");
+    }
+
+    // 21. ServerCampActorComponent::addCampDonationItemCount (0x3067880) called from sellItem at 0x305CCB0.
+    const auto pat_camp_donate = parse_aob(
+        "48 8B 84 24 80 01 00 00 48 8B 18 8B 40 08 48 69 F8 C8 00 00 00 48 03 FB 48 3B DF 74 29 0F 1F 84 00 00 00 00 00 49 8B 4D 68 4C 8B 43 10 0F B7 53 08 48 8B 49 28 E8 ?? ?? ?? ??");
+    if (find_aob_unique_readable(code.data, code.size, pat_camp_donate, off)) {
+        static constexpr uint8_t op_call_cd[1] = {0xE8};
+        uintptr_t fn_va = 0;
+        if (off + 0x3A <= code.size &&
+            seh_resolve_rip_checked(code.data + off + 0x35, code.base_va + off + 0x35, op_call_cd, sizeof(op_call_cd), 1, 5, fn_va) &&
+            is_in_span(fn_va, code)) {
+            syms_.fn_server_camp_add_donation = fn_va;
+            Logger::instance().info("Resolved ServerCampActorComponent::addCampDonationItemCount RVA=0x%llX",
+                static_cast<unsigned long long>(fn_va - module_base));
+        }
+    }
+    if (syms_.fn_server_camp_add_donation == 0) {
+        Logger::instance().warn("ServerCampActorComponent::addCampDonationItemCount AOB did not resolve; camp donations will still credit resources but not quest counters.");
     }
 
     g_server_syms = syms_;
