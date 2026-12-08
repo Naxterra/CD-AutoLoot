@@ -319,11 +319,16 @@ bool is_item_key_excluded_from_sell(uint16_t item_key, const AutoLootConfig& cfg
 // Map verified Crimson Desert eItemType (ItemStaticInfo + 0x38, 0..104) to an Auto-Sell category.
 // Protected items (Money, Keys, Quests, Recipes, Books, Permits, TreasureMaps, Trade Goods, unknown types)
 // are fail-closed so Auto-Sell can never liquidate irreplaceable or trade-route items.
-AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx) noexcept {
+AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx, bool is_furniture) noexcept {
     // Bank Gold Bars (2084 GoldBar, 2085 GoldBar_Fake, 7792 Item_Natural_Pearl) are stored under
     // eItemType::Material (0x1F) with _categoryInfo == 338 (Category_GoldBar) and must never be auto-sold.
     if (category_idx == kItemCategoryGoldBar) {
         return AutoSellCategory::Protected;
+    }
+    // Housing & Furniture items (510 is_housing_only items in live ItemStaticInfo, 509 sellable) are stored
+    // under eItemType::Material (0x1F), so route them into their own independent AutoSellCategory::Housing.
+    if (is_furniture) {
+        return AutoSellCategory::Housing;
     }
     switch (item_type) {
         // Equipment (weapons, armor, accessories, shields, mount/pet gear, backpacks, quivers)
@@ -435,6 +440,7 @@ uint8_t resolve_sell_threshold(AutoSellCategory cat, const AutoLootConfig& cfg) 
         case AutoSellCategory::Fish: rule = cfg.sell_fish_below_rarity; break;
         case AutoSellCategory::ToolsUtility: rule = cfg.sell_tools_below_rarity; break;
         case AutoSellCategory::Sockets: rule = cfg.sell_sockets_below_rarity; break;
+        case AutoSellCategory::Housing: rule = cfg.sell_housing_below_rarity; break;
         case AutoSellCategory::JunkValuables: rule = cfg.sell_junk_below_rarity; break;
         case AutoSellCategory::Protected:
         default:
@@ -455,6 +461,7 @@ bool should_donate_category_to_camp(AutoSellCategory cat, const AutoLootConfig& 
         case AutoSellCategory::Fish: return cfg.donate_fish_to_camp;
         case AutoSellCategory::ToolsUtility: return cfg.donate_tools_to_camp;
         case AutoSellCategory::Sockets: return cfg.donate_sockets_to_camp;
+        case AutoSellCategory::Housing: return cfg.donate_housing_to_camp;
         case AutoSellCategory::JunkValuables: return cfg.donate_junk_to_camp;
         case AutoSellCategory::Protected:
         default:
@@ -590,7 +597,7 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     if (cfg.protect_active_quest_items && item.needed_by_active_quest) {
         return false;
     }
-    const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx);
+    const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx, item.is_furniture);
     const bool donate_cat = should_donate_category_to_camp(cat, cfg);
     if (cfg.protect_camp_donation_items && item.is_camp_donatable && !donate_cat) {
         return false;
@@ -852,7 +859,7 @@ std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
                 continue;
             }
         }
-        const AutoSellCategory planned_cat = classify_item_sell_category(item.item_type, item.category_idx);
+        const AutoSellCategory planned_cat = classify_item_sell_category(item.item_type, item.category_idx, item.is_furniture);
         const bool planned_donate = should_donate_category_to_camp(planned_cat, cfg) && item.is_camp_donatable;
         planned.push_back(PlannedSell{item.slot_no, item.item_key, item.count, planned_cat, planned_donate});
     }

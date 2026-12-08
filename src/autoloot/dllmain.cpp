@@ -129,7 +129,7 @@ void maybe_hot_reload_config(uint64_t now_ms) {
     g_cfg = reloaded;
     g_overlay.try_sync_external_config(g_cfg);
     nax::Logger::instance().info(
-        "Hot-reloaded NaxAutoLoot.ini: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d butcherBirds=%d openBags=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d campSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s crit=%s fish=%s tools=%s sock=%s junk=%s)",
+        "Hot-reloaded NaxAutoLoot.ini: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d butcherBirds=%d openBags=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d campSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s crit=%s fish=%s tools=%s sock=%s house=%s junk=%s)",
         g_cfg.enabled ? 1 : 0, g_cfg.range_meters,
         g_cfg.loot_dead_bodies ? 1 : 0, g_cfg.loot_ground_items ? 1 : 0,
         g_cfg.loot_furniture ? 1 : 0, g_cfg.loot_herbs ? 1 : 0, g_cfg.loot_ores_and_wood ? 1 : 0,
@@ -153,6 +153,7 @@ void maybe_hot_reload_config(uint64_t now_ms) {
         nax::sell_rule_label(g_cfg.sell_fish_below_rarity),
         nax::sell_rule_label(g_cfg.sell_tools_below_rarity),
         nax::sell_rule_label(g_cfg.sell_sockets_below_rarity),
+        nax::sell_rule_label(g_cfg.sell_housing_below_rarity),
         nax::sell_rule_label(g_cfg.sell_junk_below_rarity));
 }
 
@@ -323,7 +324,7 @@ void poll_hotkeys_and_overlay(uint64_t now_ms) {
             g_ini_mtime = saved_mtime;
         }
         nax::Logger::instance().info(
-            "Menu updated settings: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d butcherBirds=%d openBags=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d campSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s crit=%s fish=%s tools=%s sock=%s junk=%s)",
+            "Menu updated settings: enabled=%d range=%.1fm dead=%d ground=%d furn=%d herbs=%d oreWood=%d gather=%d crit=%d birds=%d fish=%d butcherBirds=%d openBags=%d rarity=%s invGuard=%d steal=%d autoSell=%d(toolsSafe=%d questSafe=%d campSafe=%d bestEq=%d learnedPapers=%d excl=%zu def=%s eq=%s ed=%s mat=%s crit=%s fish=%s tools=%s sock=%s house=%s junk=%s)",
             g_cfg.enabled ? 1 : 0, g_cfg.range_meters,
             g_cfg.loot_dead_bodies ? 1 : 0, g_cfg.loot_ground_items ? 1 : 0,
             g_cfg.loot_furniture ? 1 : 0, g_cfg.loot_herbs ? 1 : 0, g_cfg.loot_ores_and_wood ? 1 : 0,
@@ -347,6 +348,7 @@ void poll_hotkeys_and_overlay(uint64_t now_ms) {
             nax::sell_rule_label(g_cfg.sell_fish_below_rarity),
             nax::sell_rule_label(g_cfg.sell_tools_below_rarity),
             nax::sell_rule_label(g_cfg.sell_sockets_below_rarity),
+            nax::sell_rule_label(g_cfg.sell_housing_below_rarity),
             nax::sell_rule_label(g_cfg.sell_junk_below_rarity));
     }
 

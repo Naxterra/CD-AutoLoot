@@ -2685,6 +2685,56 @@ bool caught_critter_never_recaught_while_continuously_alive_and_resets_after_abs
     return true;
 }
 
+bool housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate(const char* current_test_name) {
+    // Housing/furniture items (510 is_housing_only items in live ItemStaticInfo) are stored under
+    // eItemType::Material (0x1F) with unsellable == 0, so they must classify as Housing rather than Materials.
+    CHECK(nax::classify_item_sell_category(nax::kItemTypeMaterial, 203u, true) == nax::AutoSellCategory::Housing);
+    CHECK(nax::classify_item_sell_category(nax::kItemTypeMaterial, 192u, true) == nax::AutoSellCategory::Housing);
+    // GoldBar (338) still takes priority as Protected even if is_furniture were ever set.
+    CHECK(nax::classify_item_sell_category(nax::kItemTypeMaterial, nax::kItemCategoryGoldBar, true) == nax::AutoSellCategory::Protected);
+
+    nax::AutoLootConfig cfg{};
+    cfg.auto_sell_enabled = true;
+    cfg.sell_default_below_rarity = nax::kSellBelowLegendary;
+    cfg.sell_materials_below_rarity = nax::kSellBelowLegendary;
+    CHECK(cfg.sell_housing_below_rarity == nax::kSellBelowOff);
+    CHECK(!cfg.donate_housing_to_camp);
+
+    nax::SellCandidate chair{};
+    chair.slot_no = 12;
+    chair.item_key = 5500;
+    chair.count = 1;
+    chair.item_type = nax::kItemTypeMaterial;
+    chair.category_idx = 203u;
+    chair.item_rarity = 0;
+    chair.has_sell_currency = true;
+    chair.is_camp_donatable = true;
+    chair.is_furniture = true;
+    chair.static_info_resolved = true;
+
+    // Default Keep All protects housing items even when Default and Materials sell < Legendary.
+    CHECK(!nax::should_auto_sell_item(chair, cfg));
+
+    // Enabling Housing sell rule allows selling or donating to Camp independently.
+    cfg.sell_housing_below_rarity = nax::kSellBelowRare;
+    CHECK(nax::should_auto_sell_item(chair, cfg));
+    cfg.protect_camp_donation_items = true;
+    CHECK(!nax::should_auto_sell_item(chair, cfg));
+    cfg.donate_housing_to_camp = true;
+    CHECK(nax::should_auto_sell_item(chair, cfg));
+
+    nax::SellScheduler sched;
+    const auto planned = sched.select_sells({chair}, cfg, 10000ULL);
+    CHECK(planned.size() == 1u);
+    CHECK(planned[0].category == nax::AutoSellCategory::Housing);
+    CHECK(planned[0].donate_to_camp);
+
+    const auto rt = nax::parse_config_text(nax::build_default_config_ini(cfg));
+    CHECK(rt.sell_housing_below_rarity == nax::kSellBelowRare);
+    CHECK(rt.donate_housing_to_camp);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2761,6 +2811,7 @@ int main(int argc, char** argv) {
     run_test("per_category_camp_donation_routing_overrides_camp_guard_and_round_trips", per_category_camp_donation_routing_overrides_camp_guard_and_round_trips);
     run_test("dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items", dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items);
     run_test("caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence", caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence);
+    run_test("housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate", housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

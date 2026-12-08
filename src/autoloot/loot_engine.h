@@ -33,6 +33,7 @@ enum class AutoSellCategory : uint8_t {
     Critters = 6,
     Fish = 7,
     ToolsUtility = 8,
+    Housing = 9,
 };
 
 enum class UseBoxKind : uint8_t {
@@ -52,6 +53,7 @@ struct SellCandidate {
     bool unsellable = false;
     bool has_sell_currency = false;
     bool is_camp_donatable = false;
+    bool is_furniture = false;
     bool is_auto_open_loot_bag = false;
     bool static_info_resolved = false;
     // True when this item_key is required by an active in-journal quest (current or upcoming step).
@@ -347,7 +349,7 @@ bool is_tool_or_utility_item(uint8_t item_type, uint16_t item_key) noexcept;
 // slot carries the same item_key with positive count so the last copy can never be sold).
 bool is_server_tool_sell_allowed(uint8_t item_type, uint16_t item_key, bool protect_tools, bool has_other_bag_copy) noexcept;
 bool is_item_key_excluded_from_sell(uint16_t item_key, const AutoLootConfig& cfg) noexcept;
-AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx = 0xFFFFu) noexcept;
+AutoSellCategory classify_item_sell_category(uint8_t item_type, uint16_t category_idx = 0xFFFFu, bool is_furniture = false) noexcept;
 uint8_t resolve_sell_threshold(AutoSellCategory cat, const AutoLootConfig& cfg) noexcept;
 bool should_donate_category_to_camp(AutoSellCategory cat, const AutoLootConfig& cfg) noexcept;
 void mark_duplicate_tools_sellable(std::vector<SellCandidate>& items);

@@ -5290,6 +5290,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
             cand.unsellable = st.unsellable;
             cand.has_sell_currency = st.has_sell_currency;
             cand.is_camp_donatable = st.is_camp_donatable;
+            cand.is_furniture = st.is_furniture;
             cand.is_auto_open_loot_bag = is_auto_open_loot_bag_item(
                 st.item_type, st.category_idx,
                 st.rb_use_single_idx != kInvalidItemUseIdx, st.rb_use_all_idx != kInvalidItemUseIdx);

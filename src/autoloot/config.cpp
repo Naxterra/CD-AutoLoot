@@ -540,6 +540,7 @@ void clamp_config(AutoLootConfig& cfg) noexcept {
         cfg.sell_sockets_below_rarity > kMaxSellBelowValue) {
         cfg.sell_sockets_below_rarity = kSellBelowOff;
     }
+    clamp_override(cfg.sell_housing_below_rarity);
     clamp_override(cfg.sell_junk_below_rarity);
 
     cfg.sell_exclude_item_keys.erase(
@@ -708,6 +709,8 @@ AutoLootConfig parse_config_text(std::string_view text) {
             seen_sell_tools = true;
         } else if (key == "sellsocketsbelowrarity") {
             cfg.sell_sockets_below_rarity = parse_sell_rule(val, cfg.sell_sockets_below_rarity, true);
+        } else if (key == "sellhousingbelowrarity") {
+            cfg.sell_housing_below_rarity = parse_sell_rule(val, cfg.sell_housing_below_rarity, true);
         } else if (key == "selljunkbelowrarity") {
             cfg.sell_junk_below_rarity = parse_sell_rule(val, cfg.sell_junk_below_rarity, true);
         } else if (key == "donateequipmenttocamp") {
@@ -724,6 +727,8 @@ AutoLootConfig parse_config_text(std::string_view text) {
             cfg.donate_tools_to_camp = parse_bool(val, cfg.donate_tools_to_camp);
         } else if (key == "donatesocketstocamp") {
             cfg.donate_sockets_to_camp = parse_bool(val, cfg.donate_sockets_to_camp);
+        } else if (key == "donatehousingtocamp") {
+            cfg.donate_housing_to_camp = parse_bool(val, cfg.donate_housing_to_camp);
         } else if (key == "donatejunktocamp") {
             cfg.donate_junk_to_camp = parse_bool(val, cfg.donate_junk_to_camp);
         } else if (key == "sellexcludeitemkeys") {
@@ -859,6 +864,7 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "SellToolsBelowRarity=" << format_sell_rule_ini(clamped.sell_tools_below_rarity, true) << "\n"
         << "; Sockets and Jewels (eItemType 0x4A) are Common (rarity 0), so default is 0 (Keep All).\n"
         << "SellSocketsBelowRarity=" << format_sell_rule_ini(clamped.sell_sockets_below_rarity, true) << "\n"
+        << "SellHousingBelowRarity=" << format_sell_rule_ini(clamped.sell_housing_below_rarity, true) << "\n"
         << "SellJunkBelowRarity=" << format_sell_rule_ini(clamped.sell_junk_below_rarity, true) << "\n"
         << "; Per-category Greymane Camp Donation routing (0=Sell for Silver, 1=Donate to Camp via Store_Camp_Storage with Silver fallback).\n"
         << "DonateEquipmentToCamp=" << (clamped.donate_equipment_to_camp ? 1 : 0) << "\n"
@@ -868,6 +874,7 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "DonateFishToCamp=" << (clamped.donate_fish_to_camp ? 1 : 0) << "\n"
         << "DonateToolsToCamp=" << (clamped.donate_tools_to_camp ? 1 : 0) << "\n"
         << "DonateSocketsToCamp=" << (clamped.donate_sockets_to_camp ? 1 : 0) << "\n"
+        << "DonateHousingToCamp=" << (clamped.donate_housing_to_camp ? 1 : 0) << "\n"
         << "DonateJunkToCamp=" << (clamped.donate_junk_to_camp ? 1 : 0) << "\n"
         << "; Optional comma-separated ItemKey IDs to always exclude from Auto-Sell (e.g. 32499,32500).\n"
         << "SellExcludeItemKeys=" << format_u16_key_list(clamped.sell_exclude_item_keys) << "\n\n"

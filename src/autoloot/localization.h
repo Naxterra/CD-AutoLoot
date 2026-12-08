@@ -42,8 +42,8 @@ struct UiStrings {
     std::wstring sec_default_sell;
     std::wstring default_sell_label;
     std::wstring sec_cat_overrides;
-    std::array<std::wstring, 8> cat_titles;
-    std::array<std::wstring, 8> cat_subtitles;
+    std::array<std::wstring, 9> cat_titles;
+    std::array<std::wstring, 9> cat_subtitles;
     std::array<std::wstring, 7> sell_rules;
     std::wstring sell_def_fmt;
     std::wstring sell_mode_sell;

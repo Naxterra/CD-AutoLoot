@@ -189,7 +189,8 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "CatFishTitle", nullptr, NAX_ARR_FIELD(cat_titles, 4)},
     {"AutoSell", "CatToolsTitle", nullptr, NAX_ARR_FIELD(cat_titles, 5)},
     {"AutoSell", "CatSocketsTitle", nullptr, NAX_ARR_FIELD(cat_titles, 6)},
-    {"AutoSell", "CatJunkTitle", nullptr, NAX_ARR_FIELD(cat_titles, 7)},
+    {"AutoSell", "CatHousingTitle", nullptr, NAX_ARR_FIELD(cat_titles, 7)},
+    {"AutoSell", "CatJunkTitle", nullptr, NAX_ARR_FIELD(cat_titles, 8)},
     {"AutoSell", "CatEquipmentSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 0)},
     {"AutoSell", "CatEdiblesSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 1)},
     {"AutoSell", "CatMaterialsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 2)},
@@ -197,7 +198,8 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "CatFishSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 4)},
     {"AutoSell", "CatToolsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 5)},
     {"AutoSell", "CatSocketsSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 6)},
-    {"AutoSell", "CatJunkSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 7)},
+    {"AutoSell", "CatHousingSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 7)},
+    {"AutoSell", "CatJunkSub", nullptr, NAX_ARR_FIELD(cat_subtitles, 8)},
     {"AutoSell", "SellRuleKeepAll", nullptr, NAX_ARR_FIELD(sell_rules, 0)},
     {"AutoSell", "SellRuleBelowUncommon", nullptr, NAX_ARR_FIELD(sell_rules, 1)},
     {"AutoSell", "SellRuleBelowRare", nullptr, NAX_ARR_FIELD(sell_rules, 2)},
@@ -366,6 +368,7 @@ LanguagePack make_builtin_english_pack() {
         L"Fish",
         L"Tools & Utility",
         L"Sockets & Jewels",
+        L"Housing & Furniture",
         L"Junk & Valuables",
     };
     s.cat_subtitles = {
@@ -376,6 +379,7 @@ LanguagePack make_builtin_english_pack() {
         L"Caught Fish & Aquatic Critters",
         L"Extra Tools, Rods, Lanterns, Ammo & Bombs",
         L"Socket Crystals & Jewels (Kept by Default)",
+        L"Furniture, Decor & Housing Items (Kept by Default)",
         L"Vendor Junk & DreamStars",
     };
     s.sell_rules = {L"Keep All", L"< Uncommon", L"< Rare", L"< Epic", L"< Legendary", L"< Mythic", L"Sell All"};
@@ -483,6 +487,7 @@ LanguagePack make_builtin_german_pack() {
         L"Fische",
         L"Werkzeuge & Zubehör",
         L"Sockel & Juwelen",
+        L"Haus & Möbel",
         L"Tand & Wertsachen",
     };
     s.cat_subtitles = {
@@ -493,6 +498,7 @@ LanguagePack make_builtin_german_pack() {
         L"Gefangene Fische & Wassertiere",
         L"Übrige Werkzeuge, Angeln, Laternen, Munition",
         L"Sockel-Kristalle & Juwelen (Standard: Behalten)",
+        L"Möbel, Deko & Hausgegenstände (Standard: Behalten)",
         L"Tand & Traumsterne",
     };
     s.sell_rules = {L"Alles behalten", L"< Ungew.", L"< Selten", L"< Episch", L"< Legendär", L"< Mythisch", L"Alles verkaufen"};
