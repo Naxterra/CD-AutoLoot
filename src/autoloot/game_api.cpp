@@ -6248,6 +6248,14 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
     // Track live critters/fish linked to owned NPC gimmicks (e.g. NPC fishermen's Fishing Hooks gKey=6906,
     // whose +0x1E0 points to the hooked Tench/Bass actor key) so they are never stolen when AllowStealing=0.
     std::unordered_set<uint32_t> owned_critter_keys;
+    std::unordered_set<uint32_t> intact_world_actor_keys;
+    struct PendingDropMeta {
+        size_t cand_index = 0;
+        uint32_t holder_actor_key = 0;
+        uint32_t hier_parent_key = 0;
+        bool is_drop_pouch_gimmick = false;
+    };
+    std::vector<PendingDropMeta> pending_drop_checks;
 
     for (uint32_t i = 0; i < world.prox_count; ++i) {
         RawProximityEntry entry{};
@@ -6293,6 +6301,9 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                         actor_key == world.self_actor_key ||
                         (world.self_user_key != 0 && actor_key == world.self_user_key));
         cand.has_unlooted_dead_drops = has_dead_drops;
+        if (actor_key != 0u && actor_type != kActorTypeGimmick && !is_dead) {
+            intact_world_actor_keys.insert(actor_key);
+        }
 
         if (!cand.is_self && actor_type == kActorTypeCritter && is_alive_critter && critters_available &&
             any_critter_category_enabled) {
@@ -6316,6 +6327,9 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
             RawGimmickDynamic dyn{};
             if (seh_inspect_gimmick_dynamic(syms_, gimmick_comp, hier_parent_key, hier_root_key,
                     world.self_actor_key, dyn)) {
+                if (dyn.active && actor_key != 0u) {
+                    intact_world_actor_keys.insert(actor_key);
+                }
                 if ((dyn.is_owned_by_others || (dyn.holder_actor_key != 0u && dyn.holder_actor_key != world.self_actor_key)) &&
                     dyn.owner_actor_key != 0u && dyn.owner_actor_key != world.self_actor_key) {
                     owned_critter_keys.insert(dyn.owner_actor_key);
@@ -6328,13 +6342,11 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                 cand.has_direct_item = dyn.has_direct_item;
                 cand.is_owned_by_others = dyn.is_owned_by_others;
                 cand.is_attached_to_player = dyn.is_attached_to_player;
-                uint8_t direct_item_type = 0xFFu;
                 if (dyn.active && dyn.has_direct_item && dyn.direct_item_key != 0xFFFFu) {
                     ItemStaticCacheEntry item_st{};
                     if (lookup_item_static_cached(dyn.direct_item_key, item_st)) {
                         cand.item_rarity = item_st.rarity;
                         cand.has_known_rarity = true;
-                        direct_item_type = item_st.item_type;
                         cand.is_non_lootable_internal_item = is_non_lootable_internal_item_type(item_st.item_type);
                         cand.is_furniture_item = item_st.is_furniture;
                     } else {
@@ -6355,10 +6367,8 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                         cand.gather_sub_kind = st.gather_sub_kind;
                         cand.has_known_gather_sub_kind = st.has_known_gather_sub_kind;
                         cand.is_unmined_ore_vein = st.is_unmined_ore_vein;
-                        cand.is_dropped_item = is_dropped_ground_item(
-                            dyn.holder_actor_key, hier_parent_key, world.self_actor_key,
-                            dyn.ownership_state, direct_item_type, cand.is_furniture_item,
-                            st.is_drop_pouch_gimmick);
+                        pending_drop_checks.push_back(PendingDropMeta{
+                            candidates.size(), dyn.holder_actor_key, hier_parent_key, st.is_drop_pouch_gimmick});
                     }
                 }
             }
@@ -6372,6 +6382,16 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
             if (c.actor_type == kActorTypeCritter && owned_critter_keys.count(c.actor_key) != 0u) {
                 c.is_owned_by_others = true;
             }
+        }
+    }
+    for (const auto& meta : pending_drop_checks) {
+        if (meta.cand_index < candidates.size()) {
+            auto& c = candidates[meta.cand_index];
+            const bool holder_is_intact = (meta.holder_actor_key != 0u) &&
+                (intact_world_actor_keys.count(meta.holder_actor_key) != 0u);
+            c.is_dropped_item = is_dropped_ground_item(
+                meta.holder_actor_key, meta.hier_parent_key, world.self_actor_key,
+                holder_is_intact, c.is_furniture_item, meta.is_drop_pouch_gimmick);
         }
     }
 

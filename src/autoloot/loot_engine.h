@@ -178,7 +178,7 @@ constexpr uint8_t kItemTypeInternalGimmickAttach = 0x66u;
 bool is_non_lootable_internal_item_type(uint8_t item_type) noexcept;
 bool is_dropped_gimmick_prefab_or_key(std::string_view prefab_path, uint16_t gimmick_key) noexcept;
 bool is_dropped_ground_item(uint32_t holder_actor_key, uint32_t hier_parent_key, uint32_t self_actor_key,
-    uint8_t ownership_state, uint8_t direct_item_type, bool is_furniture_item, bool is_drop_pouch_gimmick) noexcept;
+    bool holder_is_intact_world_actor, bool is_furniture_item, bool is_drop_pouch_gimmick) noexcept;
 
 #pragma pack(push, 1)
 struct PickUpItemOnceTimerPayload {

@@ -2542,27 +2542,30 @@ bool dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_stat
     constexpr uint32_t kSelfKey = 0xA0100001u;
     constexpr uint32_t kDeadEnemyKey = 0xB01013FEu;
 
-    // 1. Dynamic drop classification helper matches enemy/broken-object pouches, Silver coins, Discard items, and drop prefabs.
+    // 1. Dynamic drop classification helper matches only verified enemy/broken-object pouches (8916, 8948),
+    //    dropped Silver (8924), and strict drop prefabs — rejecting static world arrows (8942), table coins, and camp props.
     CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8916u));
     CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8924u));
-    CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8942u));
     CHECK(nax::is_dropped_gimmick_prefab_or_key("", 8948u));
+    CHECK(!nax::is_dropped_gimmick_prefab_or_key("", 8942u));
     CHECK(nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/loot_drop_pouch_01.prefab", 1234u));
+    CHECK(!nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/camp/table_coin_stack.prefab", 1234u));
     CHECK(!nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/00_common/collect/mine/gimmick_mine_iron_place_01.prefab", 1234u));
     CHECK(!nax::is_dropped_gimmick_prefab_or_key("/object/cd_gimmick/camp/camp_table_apple.prefab", 4541u));
 
-    // Detached pouch with source enemy holder -> dropped.
-    CHECK(nax::is_dropped_ground_item(kDeadEnemyKey, 0u, kSelfKey, 2u, 0x13u, false, false));
-    // Still parented in hierarchy -> not a detached drop.
-    CHECK(!nax::is_dropped_ground_item(kDeadEnemyKey, kDeadEnemyKey, kSelfKey, 2u, 0x13u, false, false));
-    // Explicitly discarded item -> dropped.
-    CHECK(nax::is_dropped_ground_item(0u, 0u, kSelfKey, 3u, 0x13u, false, false));
-    // Dropped Silver coin (eItemType::Money == 0x00) -> dropped.
-    CHECK(nax::is_dropped_ground_item(0u, 0u, kSelfKey, 2u, 0x00u, false, false));
-    // Static camp furniture or static world-placed item (holder=0, Wild=2, non-money, non-drop-pouch) -> NOT dropped.
-    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelfKey, 2u, 0x1Fu, true, false));
-    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelfKey, 2u, 0x1Fu, false, false));
-    CHECK(!nax::is_dropped_ground_item(kDeadEnemyKey, 0u, kSelfKey, 2u, 0x1Fu, true, true));
+    // Detached drop with dead enemy or destroyed crate holder (holder_is_intact=false) -> dropped.
+    CHECK(nax::is_dropped_ground_item(kDeadEnemyKey, 0u, kSelfKey, false, false, false));
+    // Verified drop pouch / Silver drop with holder=0 -> dropped.
+    CHECK(nax::is_dropped_ground_item(0u, 0u, kSelfKey, false, false, true));
+    // Item attached to an intact world prop (hanged wanted poster on board, carrots in basket, pansy in bucket, sword on rack) -> NOT dropped.
+    CHECK(!nax::is_dropped_ground_item(0xB0102000u, 0u, kSelfKey, true, false, false));
+    CHECK(!nax::is_dropped_ground_item(0xB0102000u, 0u, kSelfKey, true, false, true));
+    // Still parented in hierarchy -> NOT dropped.
+    CHECK(!nax::is_dropped_ground_item(kDeadEnemyKey, kDeadEnemyKey, kSelfKey, false, false, false));
+    // Static camp furniture or loose static world item (holder=0, non-drop-pouch) -> NOT dropped.
+    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelfKey, false, true, false));
+    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelfKey, false, false, false));
+    CHECK(!nax::is_dropped_ground_item(kDeadEnemyKey, 0u, kSelfKey, false, true, true));
 
     // 2. classify_candidate behavior when LootDroppedItemsOnly=1.
     nax::AutoLootConfig cfg{};
