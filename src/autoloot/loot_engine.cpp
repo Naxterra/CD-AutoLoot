@@ -597,6 +597,9 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     if (cfg.protect_active_quest_items && item.needed_by_active_quest) {
         return false;
     }
+    if (cfg.protect_romance_gift_items && item.is_romance_gift) {
+        return false;
+    }
     const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx, item.is_furniture);
     const bool donate_cat = should_donate_category_to_camp(cat, cfg);
     if (cfg.protect_camp_donation_items && item.is_camp_donatable && !donate_cat) {
@@ -1419,6 +1422,36 @@ bool is_valid_server_timer_handler_vtable(
         return false;
     }
     return true;
+}
+
+void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gifts, size_t max_entries) {
+    if (gifts.empty()) {
+        return;
+    }
+    auto better = [](const NearbyLoveInterestGift& a, const NearbyLoveInterestGift& b) noexcept {
+        if (a.reward_affinity != b.reward_affinity) return a.reward_affinity > b.reward_affinity;
+        if (a.reward_friendly != b.reward_friendly) return a.reward_friendly > b.reward_friendly;
+        return a.item_idx < b.item_idx;
+    };
+    std::sort(gifts.begin(), gifts.end(), better);
+    std::vector<NearbyLoveInterestGift> dedup;
+    dedup.reserve(std::min<size_t>(gifts.size(), max_entries));
+    for (auto& g : gifts) {
+        if (g.item_idx == 0xFFFFu) continue;
+        bool seen = false;
+        for (const auto& ex : dedup) {
+            if (ex.item_idx == g.item_idx) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        dedup.push_back(std::move(g));
+        if (dedup.size() >= max_entries) {
+            break;
+        }
+    }
+    gifts = std::move(dedup);
 }
 
 } // namespace nax

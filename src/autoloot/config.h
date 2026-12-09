@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.6.6";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.6.6";
+inline constexpr const char* kAutoLootVersionA = "v1.7.0";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.7.0";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -87,6 +87,7 @@ struct AutoLootConfig {
     bool protect_tools_and_utility = true;
     bool protect_active_quest_items = true;
     bool protect_camp_donation_items = false;
+    bool protect_romance_gift_items = true;
     bool keep_best_equipment_per_type = true;
     bool sell_learned_papers = false;
     uint32_t sell_interval_ms = 1000;

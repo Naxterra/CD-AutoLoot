@@ -18,6 +18,7 @@ struct UiStrings {
     std::wstring tab_loot_off;
     std::wstring tab_sell_on;
     std::wstring tab_sell_off;
+    std::wstring tab_gifts;
     std::wstring tab_hotkeys;
 
     // Auto-Loot tab
@@ -37,6 +38,7 @@ struct UiStrings {
     std::wstring sell_protect_tools;
     std::wstring sell_protect_quest;
     std::wstring sell_protect_camp;
+    std::wstring sell_protect_romance_gifts;
     std::wstring sell_keep_best_equip;
     std::wstring sell_learned_papers;
     std::wstring sec_default_sell;
@@ -53,6 +55,20 @@ struct UiStrings {
     std::wstring stats_fmt;
     std::wstring btn_sell_now;
     std::wstring btn_reset_sell;
+
+    // Gifts tab (Contextual Love-Interest Gifting Guide)
+    std::wstring gifts_banner_near_fmt;
+    std::wstring gifts_banner_none;
+    std::wstring gifts_banner_sub_near;
+    std::wstring gifts_banner_sub_none;
+    std::wstring gifts_protect_toggle_fmt;
+    std::wstring gifts_sec_list;
+    std::wstring gifts_col_item;
+    std::wstring gifts_col_bonus;
+    std::wstring gifts_col_bag;
+    std::wstring gifts_in_bag_fmt;
+    std::wstring gifts_missing;
+    std::wstring gifts_empty_body;
 
     // Hotkeys tab
     std::wstring hk_banner_title;

@@ -685,6 +685,7 @@ AutoLootConfig parse_config_text(std::string_view text) {
         else if (key == "protecttoolsandutility") cfg.protect_tools_and_utility = parse_bool(val, cfg.protect_tools_and_utility);
         else if (key == "protectactivequestitems") cfg.protect_active_quest_items = parse_bool(val, cfg.protect_active_quest_items);
         else if (key == "protectcampdonationitems") cfg.protect_camp_donation_items = parse_bool(val, cfg.protect_camp_donation_items);
+        else if (key == "protectromancegiftitems") cfg.protect_romance_gift_items = parse_bool(val, cfg.protect_romance_gift_items);
         else if (key == "keepbestequipmentpertype") cfg.keep_best_equipment_per_type = parse_bool(val, cfg.keep_best_equipment_per_type);
         else if (key == "selllearnedpapers") cfg.sell_learned_papers = parse_bool(val, cfg.sell_learned_papers);
         else if (key == "sellintervalms") cfg.sell_interval_ms = parse_u32(val, cfg.sell_interval_ms);
@@ -844,6 +845,8 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "ProtectActiveQuestItems=" << (clamped.protect_active_quest_items ? 1 : 0) << "\n"
         << "; Set 1 to protect items that can be donated to Greymane Camp (Camp Money, Food, Wood, Stone, and Weapon supplies).\n"
         << "ProtectCampDonationItems=" << (clamped.protect_camp_donation_items ? 1 : 0) << "\n"
+        << "; Keep 1 to protect preferred gifts for marriageable love interests (Witches and other marriageable NPCs) from Auto-Sell and Auto-Donate.\n"
+        << "ProtectRomanceGiftItems=" << (clamped.protect_romance_gift_items ? 1 : 0) << "\n"
         << "; Keep 1 to keep at least one highest-quality item of each weapon/gear type (e.g. Spear, Bow, Shield) across equipped + inventory.\n"
         << "KeepBestEquipmentPerType=" << (clamped.keep_best_equipment_per_type ? 1 : 0) << "\n"
         << "; Set 1 to also auto-sell sellable Papers, Books, and Recipes whose linked Knowledge is already learned.\n"

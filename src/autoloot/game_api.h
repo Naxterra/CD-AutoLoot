@@ -271,6 +271,12 @@ public:
     // Lightweight world & main-inventory probe for keeping the overlay badge live when Auto-Loot is paused/disabled.
     bool probe_world_and_inventory(bool& out_world_ready, InventoryCapacity& out_inv) noexcept;
 
+    // Contextual Gifting Guide: finds the nearest marriageable NPC within max_distance_m (default 25m),
+    // resolves her top preferred gifts from CharacterInfo + 0x2E0 (_characterFriendlyItemDataList), and counts
+    // how many of each gift are currently in Main Inventory.
+    bool probe_nearby_love_interest_guide(const AutoLootConfig& cfg, NearbyLoveInterestGuide& out_guide,
+        uint32_t& out_protected_gift_item_count, float max_distance_m = 25.0f);
+
     // Drain queued server feedback before clearing scheduler cooldowns on manual sweep (F8).
     void flush_server_feedback(LootScheduler& scheduler, uint64_t now_ms);
 
@@ -319,6 +325,7 @@ private:
     bool lookup_character_push_item_cached(uint16_t char_key, CharacterCritterCacheEntry& out);
     bool lookup_item_static_cached(uint16_t item_key, ItemStaticCacheEntry& out);
     bool build_bird_item_cache_once();
+    bool build_romance_gift_cache_once();
     bool build_mission_index_cache_once();
     bool collect_condition_item_keys(const uint8_t* cond_arr, uint32_t cond_count, uint16_t cond_idx,
         uint32_t item_count, std::unordered_set<uint16_t>& out_keys);
@@ -334,6 +341,7 @@ private:
     bool logged_inventory_full_ = false;
     bool logged_general_store_ = false;
     bool logged_quest_guard_unavailable_ = false;
+    bool logged_romance_gift_guard_unavailable_ = false;
     uint64_t world_ready_since_ms_ = 0;
     uint32_t in_flight_dispatches_ = 0;
     uint64_t last_dispatch_ms_ = 0;
@@ -369,6 +377,14 @@ private:
     std::unordered_set<uint64_t> logged_use_box_errors_;
     bool bird_item_cache_built_ = false;
     std::unordered_set<uint16_t> bird_item_keys_;
+
+    struct RomanceNpcEntry {
+        std::string npc_name;
+        std::vector<NearbyLoveInterestGift> gifts;
+    };
+    bool romance_gift_cache_built_ = false;
+    std::unordered_set<uint16_t> romance_gift_item_keys_;
+    std::unordered_map<uint16_t, RomanceNpcEntry> romance_npc_gifts_;
 };
 
 } // namespace nax

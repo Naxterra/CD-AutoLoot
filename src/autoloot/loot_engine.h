@@ -53,6 +53,7 @@ struct SellCandidate {
     bool unsellable = false;
     bool has_sell_currency = false;
     bool is_camp_donatable = false;
+    bool is_romance_gift = false;
     bool is_furniture = false;
     bool is_auto_open_loot_bag = false;
     bool static_info_resolved = false;
@@ -240,6 +241,7 @@ constexpr uint8_t kServerSellFlagSellLearnedPapers = 0x02u;
 constexpr uint8_t kServerSellFlagProtectCampDonation = 0x04u;
 constexpr uint8_t kServerSellFlagProtectLootBags = 0x08u;
 constexpr uint8_t kServerSellFlagDonateToCamp = 0x10u;
+constexpr uint8_t kServerSellFlagProtectRomanceGifts = 0x20u;
 constexpr uint8_t kServerUseBoxFlagOpenAll = 0x01u;
 constexpr uint8_t kServerUseBoxFlagIsBird = 0x02u;
 constexpr uint8_t kServerUseBoxFlagIsLootBag = 0x04u;
@@ -575,5 +577,25 @@ bool is_valid_server_timer_handler_vtable(
     size_t required_slots,
     uintptr_t module_base,
     uint32_t image_size) noexcept;
+
+struct NearbyLoveInterestGift {
+    uint16_t item_idx = 0xFFFFu;
+    int64_t reward_affinity = 0;
+    int64_t reward_friendly = 0;
+    uint32_t owned_count = 0;
+    std::string item_name;
+};
+
+struct NearbyLoveInterestGuide {
+    bool found = false;
+    uint16_t char_idx = 0xFFFFu;
+    float distance_meters = 0.0f;
+    std::string npc_name;
+    std::vector<NearbyLoveInterestGift> gifts;
+};
+
+// Sorts gifts by highest reward_affinity, then highest reward_friendly, then item_idx ascending, deduplicating by item_idx
+// (keeping the highest bonus per item) and capping at max_entries.
+void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gifts, size_t max_entries = 10u);
 
 } // namespace nax

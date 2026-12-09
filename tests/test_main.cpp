@@ -2735,6 +2735,71 @@ bool housing_items_classify_independently_default_keep_all_and_support_sell_or_c
     return true;
 }
 
+bool romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips(const char* current_test_name) {
+    nax::AutoLootConfig cfg{};
+    CHECK(cfg.protect_romance_gift_items); // Default ON so Witch/love-interest gifts are never accidentally sold.
+
+    cfg.auto_sell_enabled = true;
+    cfg.sell_default_below_rarity = nax::kSellBelowAll;
+    cfg.donate_materials_to_camp = true;
+
+    nax::SellCandidate gift{};
+    gift.slot_no = 7;
+    gift.item_key = 4321;
+    gift.count = 3;
+    gift.item_type = nax::kItemTypeMaterial;
+    gift.category_idx = nax::kItemCategoryMaterials;
+    gift.item_rarity = 0;
+    gift.has_sell_currency = true;
+    gift.is_camp_donatable = true;
+    gift.is_romance_gift = true;
+    gift.static_info_resolved = true;
+
+    // Protected from BOTH Silver auto-sell and Camp auto-donate while ProtectRomanceGiftItems=1.
+    CHECK(!nax::should_auto_sell_item(gift, cfg));
+
+    // Disabling ProtectRomanceGiftItems allows selling/donating normally.
+    cfg.protect_romance_gift_items = false;
+    CHECK(nax::should_auto_sell_item(gift, cfg));
+
+    // Round-trip through INI serialization/parsing.
+    const std::string ini = nax::build_default_config_ini(cfg);
+    CHECK(ini.find("ProtectRomanceGiftItems=0") != std::string::npos);
+    const auto parsed = nax::parse_config_text(ini);
+    CHECK(!parsed.protect_romance_gift_items);
+
+    const auto parsed_on = nax::parse_config_text("[AutoSell]\nProtectRomanceGiftItems=1\n");
+    CHECK(parsed_on.protect_romance_gift_items);
+    return true;
+}
+
+bool love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly(const char* current_test_name) {
+    std::vector<nax::NearbyLoveInterestGift> gifts = {
+        {101u, 10, 50, 1, "LowAff"},
+        {102u, 100, 20, 2, "BestAff"},
+        {101u, 80, 10, 1, "HigherAffSameItem"},
+        {0xFFFFu, 999, 999, 0, "Invalid"},
+        {103u, 0, 60, 0, "FriendlyOnly"},
+    };
+    nax::sort_and_dedup_love_interest_gifts(gifts, 3u);
+    CHECK(gifts.size() == 3u);
+    CHECK(gifts[0].item_idx == 102u && gifts[0].reward_affinity == 100);
+    CHECK(gifts[1].item_idx == 101u && gifts[1].reward_affinity == 80);
+    CHECK(gifts[2].item_idx == 103u && gifts[2].reward_friendly == 60);
+
+    const auto en = nax::make_builtin_english_pack();
+    const auto de = nax::make_builtin_german_pack();
+    CHECK(!en.strings.tab_gifts.empty());
+    CHECK(!de.strings.tab_gifts.empty());
+    CHECK(!en.strings.sell_protect_romance_gifts.empty());
+    CHECK(!de.strings.sell_protect_romance_gifts.empty());
+    const std::string tmpl = nax::build_language_template_ini();
+    CHECK(tmpl.find("SellProtectRomanceGifts=") != std::string::npos);
+    CHECK(tmpl.find("[Gifts]") != std::string::npos);
+    CHECK(tmpl.find("GiftsBannerNearFmt=") != std::string::npos);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2812,6 +2877,8 @@ int main(int argc, char** argv) {
     run_test("dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items", dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_static_camp_and_world_items);
     run_test("caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence", caught_critter_never_recaught_while_continuously_alive_and_resets_after_absence);
     run_test("housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate", housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate);
+    run_test("romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips", romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips);
+    run_test("love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly", love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

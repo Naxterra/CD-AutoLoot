@@ -23,6 +23,8 @@ struct OverlayRuntimeStatus {
     uint32_t session_sold_items = 0;
     int64_t session_sold_silver = 0;
     int64_t last_rep_rate = 1000000;
+    uint32_t protected_romance_gift_count = 0;
+    NearbyLoveInterestGuide nearby_gift_guide{};
 };
 
 class OverlayMenu {
@@ -101,7 +103,7 @@ private:
 
     // UI-thread-only interaction state
     LanguageCatalog lang_catalog_{};
-    int active_tab_ = 0; // 0 = Auto-Loot, 1 = Auto-Sell, 2 = Hotkeys
+    int active_tab_ = 0; // 0 = Auto-Loot, 1 = Auto-Sell, 2 = Gifts, 3 = Hotkeys
     int capturing_hotkey_idx_ = -1; // -1 = none, 0..5 = hotkey row being rebound
     bool dragging_slider_ = false;
     bool dragging_window_ = false;

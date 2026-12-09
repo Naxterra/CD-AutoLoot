@@ -17,7 +17,7 @@ constexpr UINT kMsgSyncConfig = WM_APP + 102;
 constexpr UINT_PTR kTimerRefreshId = 1;
 
 constexpr int kWinWidth = 456;
-constexpr int kWinHeight = 802;
+constexpr int kWinHeight = 829;
 constexpr int kPadX = 20;
 constexpr int kHeaderHeight = 52;
 constexpr int kTabBarHeight = 36;
@@ -104,8 +104,9 @@ const std::wstring& sell_rule_wide_short(uint8_t rule, const UiStrings& tr) noex
 enum ControlId : int {
     kIdTabLoot = 10,
     kIdTabSell = 11,
-    kIdTabHotkeys = 12,
-    kIdBtnLang = 13,
+    kIdTabGifts = 12,
+    kIdTabHotkeys = 13,
+    kIdBtnLang = 14,
 
     // Auto-Loot tab controls
     kIdSlider = 100,
@@ -138,8 +139,9 @@ enum ControlId : int {
     kIdToggleProtectTools = 501,
     kIdToggleProtectQuest = 502,
     kIdToggleProtectCamp = 503,
-    kIdToggleKeepBestEquip = 504,
-    kIdToggleSellLearnedPapers = 505,
+    kIdToggleProtectRomanceGifts = 504,
+    kIdToggleKeepBestEquip = 505,
+    kIdToggleSellLearnedPapers = 506,
     kIdSellDefaultPrev = 510,
     kIdSellDefaultNext = 511,
     kIdSellDefaultRow = 512,
@@ -162,6 +164,7 @@ struct LayoutRects {
     RECT btn_lang{};
     RECT tab_loot{};
     RECT tab_sell{};
+    RECT tab_gifts{};
     RECT tab_hotkeys{};
 
     // Auto-Loot tab rects
@@ -177,6 +180,7 @@ struct LayoutRects {
     RECT sell_protect_tools_toggle{};
     RECT sell_protect_quest_toggle{};
     RECT sell_protect_camp_toggle{};
+    RECT sell_protect_romance_toggle{};
     RECT sell_keep_best_equip_toggle{};
     RECT sell_learned_papers_toggle{};
     RECT sell_default_row{};
@@ -188,6 +192,13 @@ struct LayoutRects {
     RECT sell_cat_next[9]{};
     RECT sell_safety_box{};
     RECT sell_stats_box{};
+
+    // Gifts tab rects
+    RECT gifts_banner{};
+    RECT gifts_protect_toggle{};
+    RECT gifts_table_hdr{};
+    RECT gifts_rows[10]{};
+    RECT gifts_empty_box{};
 
     // Hotkeys tab rects
     RECT hk_banner{};
@@ -208,10 +219,11 @@ LayoutRects compute_layout() noexcept {
 
     const int tab_y = kHeaderHeight + 6;
     const int tab_gap = 6;
-    const int tab_w = (kWinWidth - kPadX * 2 - tab_gap * 2) / 3;
+    const int tab_w = (kWinWidth - kPadX * 2 - tab_gap * 3) / 4;
     l.tab_loot = {kPadX, tab_y, kPadX + tab_w, tab_y + 28};
     l.tab_sell = {kPadX + tab_w + tab_gap, tab_y, kPadX + tab_w * 2 + tab_gap, tab_y + 28};
-    l.tab_hotkeys = {kPadX + (tab_w + tab_gap) * 2, tab_y, kWinWidth - kPadX, tab_y + 28};
+    l.tab_gifts = {kPadX + (tab_w + tab_gap) * 2, tab_y, kPadX + tab_w * 3 + tab_gap * 2, tab_y + 28};
+    l.tab_hotkeys = {kPadX + (tab_w + tab_gap) * 3, tab_y, kWinWidth - kPadX, tab_y + 28};
 
     const int content_top = kHeaderHeight + kTabBarHeight + 12;
 
@@ -279,6 +291,9 @@ LayoutRects compute_layout() noexcept {
     l.sell_protect_camp_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
     sy += 27;
 
+    l.sell_protect_romance_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
+    sy += 27;
+
     l.sell_keep_best_equip_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
     sy += 27;
 
@@ -302,6 +317,20 @@ LayoutRects compute_layout() noexcept {
     l.sell_safety_box = {kPadX, sy, kWinWidth - kPadX, sy + 52};
     sy = l.sell_safety_box.bottom + 5;
     l.sell_stats_box = {kPadX, sy, kWinWidth - kPadX, sy + 30};
+
+    // --- Gifts Tab ---
+    int gy = content_top;
+    l.gifts_banner = {kPadX, gy, kWinWidth - kPadX, gy + 46};
+    gy += 54;
+    l.gifts_protect_toggle = {kPadX, gy, kWinWidth - kPadX, gy + 30};
+    gy += 48;
+    l.gifts_table_hdr = {kPadX, gy, kWinWidth - kPadX, gy + 20};
+    gy += 24;
+    for (int i = 0; i < 10; ++i) {
+        l.gifts_rows[i] = {kPadX, gy, kWinWidth - kPadX, gy + 32};
+        gy += 36;
+    }
+    l.gifts_empty_box = {kPadX, l.gifts_table_hdr.top, kWinWidth - kPadX, l.gifts_table_hdr.top + 96};
 
     // --- Hotkeys Tab ---
     int hy = content_top;
@@ -334,6 +363,7 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
     if (pt_in_rect(l.btn_lang, x, y)) return kIdBtnLang;
     if (pt_in_rect(l.tab_loot, x, y)) return kIdTabLoot;
     if (pt_in_rect(l.tab_sell, x, y)) return kIdTabSell;
+    if (pt_in_rect(l.tab_gifts, x, y)) return kIdTabGifts;
     if (pt_in_rect(l.tab_hotkeys, x, y)) return kIdTabHotkeys;
     if (pt_in_rect(l.btn_close, x, y)) return kIdBtnClose;
 
@@ -357,6 +387,7 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         if (pt_in_rect(l.sell_protect_tools_toggle, x, y)) return kIdToggleProtectTools;
         if (pt_in_rect(l.sell_protect_quest_toggle, x, y)) return kIdToggleProtectQuest;
         if (pt_in_rect(l.sell_protect_camp_toggle, x, y)) return kIdToggleProtectCamp;
+        if (pt_in_rect(l.sell_protect_romance_toggle, x, y)) return kIdToggleProtectRomanceGifts;
         if (pt_in_rect(l.sell_keep_best_equip_toggle, x, y)) return kIdToggleKeepBestEquip;
         if (pt_in_rect(l.sell_learned_papers_toggle, x, y)) return kIdToggleSellLearnedPapers;
         if (pt_in_rect(l.sell_default_prev, x, y)) return kIdSellDefaultPrev;
@@ -370,6 +401,9 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         }
         if (pt_in_rect(l.btn_left, x, y)) return kIdBtnSellNow;
         if (pt_in_rect(l.btn_mid, x, y)) return kIdBtnResetSell;
+    } else if (active_tab == 2) {
+        if (pt_in_rect(l.gifts_protect_toggle, x, y)) return kIdToggleProtectRomanceGifts;
+        if (pt_in_rect(l.btn_left, x, y)) return kIdBtnDump;
     } else {
         for (int i = 0; i < 6; ++i) {
             if (pt_in_rect(l.hk_rows[i], x, y)) return kIdHotkeyRowBase + i;
@@ -379,6 +413,25 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         if (pt_in_rect(l.btn_mid, x, y)) return kIdBtnUnbindHotkey;
     }
     return -1;
+}
+
+std::wstring utf8_to_wide_ui(const std::string& utf8) {
+    if (utf8.empty()) return {};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+    if (needed <= 0) return {};
+    std::wstring out(static_cast<size_t>(needed), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), needed);
+    return out;
+}
+
+std::wstring format_gift_bonus_w(int64_t aff, int64_t fr) {
+    if (aff > 0 && fr > 0) {
+        return L"+" + std::to_wstring(aff) + L" Aff / +" + std::to_wstring(fr) + L" Fr";
+    }
+    if (aff > 0) {
+        return L"+" + std::to_wstring(aff) + L" Aff";
+    }
+    return L"+" + std::to_wstring(fr) + L" Fr";
 }
 
 void draw_round_box(HDC dc, const RECT& rc, COLORREF fill, COLORREF border, int radius = 6) {
@@ -625,7 +678,11 @@ void OverlayMenu::try_publish_status(const OverlayRuntimeStatus& status) noexcep
     if (!lock.owns_lock()) {
         return;
     }
-    status_ = status;
+    try {
+        status_ = status;
+    } catch (...) {
+        return;
+    }
 }
 
 bool OverlayMenu::try_consume_config_update(AutoLootConfig& out_cfg, FILETIME& out_saved_mtime) noexcept {
@@ -1018,8 +1075,8 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
         return;
     }
 
-    if (id == kIdTabLoot || id == kIdTabSell || id == kIdTabHotkeys) {
-        const int next_tab = (id == kIdTabLoot) ? 0 : (id == kIdTabSell ? 1 : 2);
+    if (id == kIdTabLoot || id == kIdTabSell || id == kIdTabGifts || id == kIdTabHotkeys) {
+        const int next_tab = (id == kIdTabLoot) ? 0 : (id == kIdTabSell ? 1 : (id == kIdTabGifts ? 2 : 3));
         if (active_tab_ != next_tab) {
             cancel_hotkey_capture(hwnd);
             end_active_drag(true);
@@ -1125,6 +1182,9 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
         } else if (id == kIdToggleProtectCamp) {
             cfg_.protect_camp_donation_items = !cfg_.protect_camp_donation_items;
             changed = true;
+        } else if (id == kIdToggleProtectRomanceGifts) {
+            cfg_.protect_romance_gift_items = !cfg_.protect_romance_gift_items;
+            changed = true;
         } else if (id == kIdToggleKeepBestEquip) {
             cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
             changed = true;
@@ -1160,6 +1220,7 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
             cfg_.protect_tools_and_utility = true;
             cfg_.protect_active_quest_items = true;
             cfg_.protect_camp_donation_items = false;
+            cfg_.protect_romance_gift_items = true;
             cfg_.keep_best_equipment_per_type = true;
             cfg_.sell_learned_papers = false;
             cfg_.sell_default_below_rarity = kSellBelowOff;
@@ -1251,14 +1312,14 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
     }
     if (vk == VK_TAB) {
         end_active_drag(true);
-        active_tab_ = (active_tab_ + 1) % 3;
+        active_tab_ = (active_tab_ + 1) % 4;
         focus_row_ = 0;
         hover_id_ = -1;
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
 
-    const int num_rows = (active_tab_ == 0) ? 18 : (active_tab_ == 1 ? 16 : 7);
+    const int num_rows = (active_tab_ == 0) ? 18 : (active_tab_ == 1 ? 17 : (active_tab_ == 2 ? 1 : 7));
     if (vk == VK_UP) {
         focus_row_ = (focus_row_ + num_rows - 1) % num_rows;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1270,7 +1331,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
         return;
     }
 
-    if (active_tab_ == 2) {
+    if (active_tab_ == 3) {
         if ((vk == VK_RETURN || vk == VK_SPACE) && focus_row_ >= 0 && focus_row_ < 6) {
             capturing_hotkey_idx_ = focus_row_;
             capturing_hotkey_.store(true, std::memory_order_release);
@@ -1339,8 +1400,13 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                 }
                 changed = true;
             }
+        } else if (active_tab_ == 2) {
+            if (focus_row_ == 0 && (vk == VK_SPACE || vk == VK_RETURN)) {
+                cfg_.protect_romance_gift_items = !cfg_.protect_romance_gift_items;
+                changed = true;
+            }
         } else {
-            // Auto-Sell rows: 0=Enable, 1=Tools, 2=Active Quest Items, 3=Camp Donations, 4=Keep Best Gear, 5=Sell Learned Papers, 6=Default Rule, 7..14=Categories
+            // Auto-Sell rows: 0=Enable, 1=Tools, 2=Active Quest Items, 3=Camp Donations, 4=Romance Gifts, 5=Keep Best Gear, 6=Sell Learned Papers, 7=Default Rule, 8..16=Categories
             if (focus_row_ == 0 && (vk == VK_SPACE || vk == VK_RETURN)) {
                 cfg_.auto_sell_enabled = !cfg_.auto_sell_enabled;
                 changed = true;
@@ -1354,18 +1420,21 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                 cfg_.protect_camp_donation_items = !cfg_.protect_camp_donation_items;
                 changed = true;
             } else if (focus_row_ == 4 && (vk == VK_SPACE || vk == VK_RETURN)) {
-                cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
+                cfg_.protect_romance_gift_items = !cfg_.protect_romance_gift_items;
                 changed = true;
             } else if (focus_row_ == 5 && (vk == VK_SPACE || vk == VK_RETURN)) {
+                cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
+                changed = true;
+            } else if (focus_row_ == 6 && (vk == VK_SPACE || vk == VK_RETURN)) {
                 cfg_.sell_learned_papers = !cfg_.sell_learned_papers;
                 changed = true;
-            } else if (focus_row_ == 6 && (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_SPACE || vk == VK_RETURN)) {
+            } else if (focus_row_ == 7 && (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_SPACE || vk == VK_RETURN)) {
                 cfg_.sell_default_below_rarity =
                     step_default_sell_rule(cfg_.sell_default_below_rarity, vk == VK_LEFT ? -1 : 1);
                 changed = true;
-            } else if (focus_row_ >= 7 && focus_row_ <= 15 &&
+            } else if (focus_row_ >= 8 && focus_row_ <= 16 &&
                        (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_SPACE || vk == VK_RETURN)) {
-                uint8_t* ptr = category_rule_ptr(cfg_, focus_row_ - 7);
+                uint8_t* ptr = category_rule_ptr(cfg_, focus_row_ - 8);
                 if (ptr) {
                     *ptr = step_category_sell_rule(*ptr, vk == VK_LEFT ? -1 : 1);
                     changed = true;
@@ -1498,7 +1567,15 @@ void OverlayMenu::paint(HWND hwnd) {
     DrawTextW(mem_dc, (cfg.auto_sell_enabled ? tr.tab_sell_on : tr.tab_sell_off).c_str(), -1,
         const_cast<RECT*>(&l.tab_sell), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-    const bool hk_tab_active = (active_tab_ == 2);
+    const bool gifts_tab_active = (active_tab_ == 2);
+    draw_round_box(mem_dc, l.tab_gifts,
+        gifts_tab_active ? kColAccent : (hover_id_ == kIdTabGifts ? kColCardHover : kColCard),
+        gifts_tab_active ? kColAccentHover : (st.nearby_gift_guide.found ? kColGreen : kColBorder), 6);
+    SetTextColor(mem_dc, gifts_tab_active ? kColText : (st.nearby_gift_guide.found ? kColGreen : kColMuted));
+    DrawTextW(mem_dc, tr.tab_gifts.c_str(), -1,
+        const_cast<RECT*>(&l.tab_gifts), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+    const bool hk_tab_active = (active_tab_ == 3);
     draw_round_box(mem_dc, l.tab_hotkeys,
         hk_tab_active ? kColAccent : (hover_id_ == kIdTabHotkeys ? kColCardHover : kColCard),
         hk_tab_active ? kColAccentHover : kColBorder, 6);
@@ -1661,13 +1738,14 @@ void OverlayMenu::paint(HWND hwnd) {
             bool on;
             bool warn_when_off;
         };
-        const SellGuardRow guard_rows[5] = {
+        const SellGuardRow guard_rows[6] = {
             {l.sell_protect_tools_toggle, kIdToggleProtectTools, 1, tr.sell_protect_tools.c_str(), cfg.protect_tools_and_utility, true},
             {l.sell_protect_quest_toggle, kIdToggleProtectQuest, 2, tr.sell_protect_quest.c_str(),
                 cfg.protect_active_quest_items && st.quest_guard_supported, true},
             {l.sell_protect_camp_toggle, kIdToggleProtectCamp, 3, tr.sell_protect_camp.c_str(), cfg.protect_camp_donation_items, false},
-            {l.sell_keep_best_equip_toggle, kIdToggleKeepBestEquip, 4, tr.sell_keep_best_equip.c_str(), cfg.keep_best_equipment_per_type, true},
-            {l.sell_learned_papers_toggle, kIdToggleSellLearnedPapers, 5, tr.sell_learned_papers.c_str(), cfg.sell_learned_papers, false},
+            {l.sell_protect_romance_toggle, kIdToggleProtectRomanceGifts, 4, tr.sell_protect_romance_gifts.c_str(), cfg.protect_romance_gift_items, true},
+            {l.sell_keep_best_equip_toggle, kIdToggleKeepBestEquip, 5, tr.sell_keep_best_equip.c_str(), cfg.keep_best_equipment_per_type, true},
+            {l.sell_learned_papers_toggle, kIdToggleSellLearnedPapers, 6, tr.sell_learned_papers.c_str(), cfg.sell_learned_papers, false},
         };
         SelectObject(mem_dc, font_small_);
         for (const auto& gr : guard_rows) {
@@ -1696,7 +1774,7 @@ void OverlayMenu::paint(HWND hwnd) {
 
         const bool def_hov = (hover_id_ == kIdSellDefaultRow);
         draw_round_box(mem_dc, l.sell_default_row, def_hov ? kColCardHover : kColCard,
-            focus_row_ == 6 ? kColAccent : kColBorder, 6);
+            focus_row_ == 7 ? kColAccent : kColBorder, 6);
         SelectObject(mem_dc, font_body_);
         SetTextColor(mem_dc, kColText);
         RECT def_lbl{l.sell_default_row.left + 12, l.sell_default_row.top, l.sell_default_prev.left - 8, l.sell_default_row.bottom};
@@ -1729,7 +1807,7 @@ void OverlayMenu::paint(HWND hwnd) {
             const bool rhov = (hover_id_ == kIdSellCatRowBase + i);
 
             draw_round_box(mem_dc, l.sell_cat_row[i], rhov ? kColCardHover : kColCard,
-                focus_row_ == (i + 7) ? kColAccent : kColBorder, 6);
+                focus_row_ == (i + 8) ? kColAccent : kColBorder, 6);
 
             SelectObject(mem_dc, font_body_);
             SetTextColor(mem_dc, kColText);
@@ -1803,6 +1881,104 @@ void OverlayMenu::paint(HWND hwnd) {
         draw_round_box(mem_dc, l.btn_mid, hover_id_ == kIdBtnResetSell ? kColCardHover : kColCard, kColBorder, 6);
         SetTextColor(mem_dc, kColText);
         draw_fitted_button_text(mem_dc, font_section_, font_small_, tr.btn_reset_sell, l.btn_mid);
+    } else if (active_tab_ == 2) {
+        // --- GIFTS TAB (Contextual Love-Interest Gifting Guide) ---
+        const auto& g = st.nearby_gift_guide;
+        draw_round_box(mem_dc, l.gifts_banner, RGB(22, 26, 34), g.found ? kColGreen : kColBorder, 6);
+        SelectObject(mem_dc, font_body_);
+        SetTextColor(mem_dc, g.found ? kColGreen : kColText);
+        std::wstring gtitle;
+        if (g.found) {
+            wchar_t dist_buf[32] = {};
+            std::swprintf(dist_buf, 32, L"%.1f", static_cast<double>(g.distance_meters));
+            gtitle = format_ui_template(tr.gifts_banner_near_fmt, {
+                {L"name", utf8_to_wide_ui(g.npc_name)},
+                {L"dist", dist_buf},
+            });
+        } else {
+            gtitle = tr.gifts_banner_none;
+        }
+        RECT gbt{l.gifts_banner.left + 12, l.gifts_banner.top + 4, l.gifts_banner.right - 12, l.gifts_banner.top + 24};
+        DrawTextW(mem_dc, gtitle.c_str(), -1, &gbt, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(mem_dc, font_small_);
+        SetTextColor(mem_dc, kColMuted);
+        RECT gbs{l.gifts_banner.left + 12, l.gifts_banner.top + 24, l.gifts_banner.right - 12, l.gifts_banner.bottom - 4};
+        DrawTextW(mem_dc, (g.found ? tr.gifts_banner_sub_near : tr.gifts_banner_sub_none).c_str(),
+            -1, &gbs, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+        // Quick Protect Romance Gifts toggle
+        const bool p_hov = (hover_id_ == kIdToggleProtectRomanceGifts);
+        draw_round_box(mem_dc, l.gifts_protect_toggle, p_hov ? kColCardHover : kColCard,
+            focus_row_ == 0 ? kColAccent : (cfg.protect_romance_gift_items ? kColGreen : kColBorder), 6);
+        SelectObject(mem_dc, font_small_);
+        SetTextColor(mem_dc, cfg.protect_romance_gift_items ? kColText : kColWarn);
+        const std::wstring pt_lbl = format_ui_template(tr.gifts_protect_toggle_fmt,
+            {{L"count", std::to_wstring(st.protected_romance_gift_count)}});
+        RECT ptl{l.gifts_protect_toggle.left + 12, l.gifts_protect_toggle.top, l.gifts_protect_toggle.right - 64, l.gifts_protect_toggle.bottom};
+        DrawTextW(mem_dc, pt_lbl.c_str(), -1, &ptl, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        RECT ppill{l.gifts_protect_toggle.right - 52, l.gifts_protect_toggle.top + 6,
+                   l.gifts_protect_toggle.right - 10, l.gifts_protect_toggle.bottom - 6};
+        draw_round_box(mem_dc, ppill, cfg.protect_romance_gift_items ? kColGreen : kColTrack,
+            cfg.protect_romance_gift_items ? kColGreen : kColBorder, 10);
+        const int pkx = cfg.protect_romance_gift_items ? (ppill.right - 17) : (ppill.left + 2);
+        RECT pknob{pkx, ppill.top + 2, pkx + 15, ppill.bottom - 2};
+        draw_round_box(mem_dc, pknob, kColText, kColText, 8);
+
+        if (g.found && !g.gifts.empty()) {
+            SelectObject(mem_dc, font_section_);
+            SetTextColor(mem_dc, kColMuted);
+            RECT sec_rc{kPadX, l.gifts_table_hdr.top - 16, kWinWidth - kPadX, l.gifts_table_hdr.top - 2};
+            DrawTextW(mem_dc, tr.gifts_sec_list.c_str(), -1, &sec_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+            RECT h_item{l.gifts_table_hdr.left + 10, l.gifts_table_hdr.top, l.gifts_table_hdr.right - 170, l.gifts_table_hdr.bottom};
+            RECT h_bonus{l.gifts_table_hdr.right - 166, l.gifts_table_hdr.top, l.gifts_table_hdr.right - 78, l.gifts_table_hdr.bottom};
+            RECT h_bag{l.gifts_table_hdr.right - 74, l.gifts_table_hdr.top, l.gifts_table_hdr.right - 8, l.gifts_table_hdr.bottom};
+            SelectObject(mem_dc, font_small_);
+            DrawTextW(mem_dc, tr.gifts_col_item.c_str(), -1, &h_item, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(mem_dc, tr.gifts_col_bonus.c_str(), -1, &h_bonus, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(mem_dc, tr.gifts_col_bag.c_str(), -1, &h_bag, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+
+            const size_t n_rows = std::min<size_t>(g.gifts.size(), 10u);
+            for (size_t i = 0; i < n_rows; ++i) {
+                const auto& item = g.gifts[i];
+                const bool have = (item.owned_count > 0u);
+                const RECT& r = l.gifts_rows[i];
+                draw_round_box(mem_dc, r, have ? RGB(22, 42, 30) : kColCard, have ? kColGreen : kColBorder, 6);
+
+                SelectObject(mem_dc, font_body_);
+                SetTextColor(mem_dc, have ? kColText : kColMuted);
+                std::wstring nm = utf8_to_wide_ui(item.item_name);
+                if (nm.empty()) nm = L"Item #" + std::to_wstring(item.item_idx);
+                RECT c_item{r.left + 10, r.top, r.right - 170, r.bottom};
+                DrawTextW(mem_dc, nm.c_str(), -1, &c_item, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+                SelectObject(mem_dc, font_small_);
+                SetTextColor(mem_dc, item.reward_affinity > 0 ? kColGold : kColText);
+                const std::wstring bonus_w = format_gift_bonus_w(item.reward_affinity, item.reward_friendly);
+                RECT c_bonus{r.right - 166, r.top, r.right - 78, r.bottom};
+                DrawTextW(mem_dc, bonus_w.c_str(), -1, &c_bonus, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+                RECT c_bag{r.right - 74, r.top + 5, r.right - 8, r.bottom - 5};
+                draw_round_box(mem_dc, c_bag, have ? RGB(26, 68, 42) : kColBg, have ? kColGreen : kColBorder, 5);
+                SetTextColor(mem_dc, have ? kColGreen : kColMuted);
+                const std::wstring bag_w = have
+                    ? format_ui_template(tr.gifts_in_bag_fmt, {{L"count", std::to_wstring(item.owned_count)}})
+                    : tr.gifts_missing;
+                DrawTextW(mem_dc, bag_w.c_str(), -1, &c_bag, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            }
+        } else {
+            draw_round_box(mem_dc, l.gifts_empty_box, RGB(22, 26, 34), kColBorder, 6);
+            SelectObject(mem_dc, font_small_);
+            SetTextColor(mem_dc, kColMuted);
+            RECT eb{l.gifts_empty_box.left + 14, l.gifts_empty_box.top + 14, l.gifts_empty_box.right - 14, l.gifts_empty_box.bottom - 14};
+            DrawTextW(mem_dc, tr.gifts_empty_body.c_str(), -1, &eb, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        }
+
+        // Gifts Tab Footer: Dump Log on left
+        const std::wstring dump_lbl = format_label_with_hotkey(tr.btn_dump, cfg.hotkey_dump_nearby, cfg.ui_language);
+        draw_round_box(mem_dc, l.btn_left, hover_id_ == kIdBtnDump ? kColCardHover : kColCard, kColBorder, 6);
+        SetTextColor(mem_dc, kColText);
+        draw_fitted_button_text(mem_dc, font_section_, font_small_, dump_lbl, l.btn_left);
     } else {
         // --- HOTKEYS TAB ---
         draw_round_box(mem_dc, l.hk_banner, RGB(22, 26, 34), kColBorder, 6);

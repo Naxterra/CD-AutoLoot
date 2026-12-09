@@ -726,6 +726,117 @@ constexpr uint16_t kMissionStateActive = 0x0102u;
 constexpr uint16_t kMissionStateCompleted1 = 0x0105u;
 constexpr uint16_t kMissionStateCompleted2 = 0x0205u;
 
+// Lock-free 65,536-bit table of protected romance gift ItemInfo indices for O(1) zero-allocation server-shard checks.
+constexpr size_t kRomanceGiftBitWordCount = 1024u; // 1024 * 64 = 65536
+std::atomic<uint64_t> g_server_romance_gift_bits[kRomanceGiftBitWordCount]{};
+std::atomic<bool> g_server_romance_gift_ready{false};
+
+void clear_server_romance_gift_bits() noexcept {
+    g_server_romance_gift_ready.store(false, std::memory_order_release);
+    for (size_t i = 0; i < kRomanceGiftBitWordCount; ++i) {
+        g_server_romance_gift_bits[i].store(0ull, std::memory_order_relaxed);
+    }
+}
+
+void set_server_romance_gift_bit(uint16_t item_idx) noexcept {
+    const size_t word = static_cast<size_t>(item_idx) >> 6;
+    const uint64_t mask = 1ull << (item_idx & 63u);
+    g_server_romance_gift_bits[word].fetch_or(mask, std::memory_order_relaxed);
+}
+
+bool is_server_romance_gift_item(uint16_t item_idx) noexcept {
+    if (!g_server_romance_gift_ready.load(std::memory_order_acquire)) {
+        return true; // Fail closed if ProtectRomanceGiftItems flag was set before table publication.
+    }
+    const size_t word = static_cast<size_t>(item_idx) >> 6;
+    const uint64_t mask = 1ull << (item_idx & 63u);
+    return (g_server_romance_gift_bits[word].load(std::memory_order_relaxed) & mask) != 0ull;
+}
+
+struct RawFriendlyItemEntry {
+    uint16_t item_idx = 0xFFFFu;
+    uint16_t group_idx = 0xFFFFu;
+    int64_t reward_friendly = 0;
+    int64_t reward_affinity = 0;
+};
+
+constexpr uint32_t kMaxSaneFriendlyItemEntries = 256u;
+
+bool seh_read_info_entry_name(const MissionMgrView& view, uint32_t idx, char* buf, size_t buf_cap, size_t& out_len) noexcept {
+    out_len = 0;
+    if (!view.arr || idx >= view.count || !buf || buf_cap == 0) return false;
+    buf[0] = '\0';
+    __try {
+        const uint8_t* e = view.arr + static_cast<size_t>(idx) * 0x30u;
+        const auto* str_obj = *reinterpret_cast<const uint8_t* const*>(e + 0x08);
+        if (!str_obj) return false;
+        const char* p = *reinterpret_cast<const char* const*>(str_obj + 0x00);
+        const uint32_t len = *reinterpret_cast<const uint32_t*>(str_obj + 0x08);
+        if (!p || len == 0 || len > 4096u) return false;
+        const size_t copy_len = (len < buf_cap - 1) ? len : (buf_cap - 1);
+        std::memcpy(buf, p, copy_len);
+        buf[copy_len] = '\0';
+        out_len = copy_len;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        buf[0] = '\0';
+        out_len = 0;
+        return false;
+    }
+}
+
+std::string read_info_entry_name_str(const MissionMgrView& view, uint32_t idx) {
+    char buf[256];
+    size_t len = 0;
+    if (seh_read_info_entry_name(view, idx, buf, sizeof(buf), len)) {
+        return std::string(buf, len);
+    }
+    return {};
+}
+
+// Verified in CharacterInfo deserializer (0x017DCA19 -> 0x01834E00 -> 0x017DA730):
+//   CharacterInfo + 0x20: uint8_t is_marriageable
+//   CharacterInfo + 0x2E0: PA vector of 0x30-byte CharacterFriendlyItemData (_characterFriendlyItemDataList):
+//     +0x00: uint16_t _itemInfoToDeliver, +0x02: uint16_t _itemGroupInfoToDeliver,
+//     +0x20: int64_t _rewardFriendly, +0x28: int64_t _rewardAffinity.
+bool seh_read_char_romance_gifts(const MissionMgrView& char_view, uint32_t char_idx,
+    bool& out_is_marriageable, RawFriendlyItemEntry* out_entries, uint32_t max_entries, uint32_t& out_count) noexcept {
+    out_is_marriageable = false;
+    out_count = 0;
+    if (!char_view.arr || char_idx >= char_view.count || !out_entries || max_entries == 0) return false;
+    __try {
+        const uint8_t* e = char_view.arr + static_cast<size_t>(char_idx) * 0x30u;
+        const auto* ci = *reinterpret_cast<const uint8_t* const*>(e + 0x20);
+        if (!ci) return true; // Sparse/unused CharacterStaticInfo slot.
+        out_is_marriageable = (ci[0x20] != 0);
+        if (!out_is_marriageable) {
+            return true;
+        }
+        const auto* vec_data = *reinterpret_cast<const uint8_t* const*>(ci + 0x2E0);
+        const uint32_t vec_cnt = *reinterpret_cast<const uint32_t*>(ci + 0x2E8);
+        if (vec_cnt == 0) {
+            return true;
+        }
+        if (!vec_data || vec_cnt > kMaxSaneFriendlyItemEntries) {
+            return false;
+        }
+        const uint32_t limit = (vec_cnt < max_entries) ? vec_cnt : max_entries;
+        for (uint32_t i = 0; i < limit; ++i) {
+            const uint8_t* row = vec_data + static_cast<size_t>(i) * 0x30u;
+            out_entries[i].item_idx = *reinterpret_cast<const uint16_t*>(row + 0x00);
+            out_entries[i].group_idx = *reinterpret_cast<const uint16_t*>(row + 0x02);
+            out_entries[i].reward_friendly = *reinterpret_cast<const int64_t*>(row + 0x20);
+            out_entries[i].reward_affinity = *reinterpret_cast<const int64_t*>(row + 0x28);
+        }
+        out_count = limit;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_is_marriageable = false;
+        out_count = 0;
+        return false;
+    }
+}
+
 bool seh_get_mission_mgr_view(void** g_mission_mgr, MissionMgrView& out) noexcept {
     out = MissionMgrView{};
     __try {
@@ -2738,6 +2849,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         const bool protect_camp_donation = (req.flags & kServerSellFlagProtectCampDonation) != 0;
         const bool protect_loot_bags = (req.flags & kServerSellFlagProtectLootBags) != 0;
         const bool want_camp_donate = (req.flags & kServerSellFlagDonateToCamp) != 0;
+        const bool protect_romance_gifts = (req.flags & kServerSellFlagProtectRomanceGifts) != 0;
         bool has_other_tool_copy = false;
         if (item_static && protect_tools && is_deduplicable_tool_item(item_static[0x38], live_key) &&
             main_bag_items && main_bag_count > 0) {
@@ -2809,6 +2921,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         if (!item_static || item_static[0x22] != 0 ||
             *reinterpret_cast<const uint32_t*>(item_static + 0x1A0) == 0 ||
             (!want_camp_donate && protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
+            (protect_romance_gifts && is_server_romance_gift_item(live_key)) ||
             live_is_loot_bag ||
             !is_server_sell_category_allowed(item_static[0x38], live_category_idx, live_has_kn_link, sell_learned_papers, live_kn_learned) ||
             !is_server_tool_sell_allowed(item_static[0x38], live_key, protect_tools, has_other_tool_copy)) {
@@ -4619,6 +4732,202 @@ bool GameBridge::build_bird_item_cache_once() {
     return bird_item_cache_built_;
 }
 
+bool GameBridge::build_romance_gift_cache_once() {
+    if (romance_gift_cache_built_) {
+        return true;
+    }
+    MissionMgrView chars{};
+    MissionMgrView items{};
+    MissionMgrView item_groups{};
+    if (!seh_get_mission_mgr_view(syms_.g_character_static_info_mgr, chars) ||
+        !seh_get_mission_mgr_view(syms_.g_item_static_info_mgr, items) ||
+        !seh_get_mission_mgr_view(syms_.g_item_group_info_mgr, item_groups)) {
+        return false;
+    }
+
+    romance_gift_item_keys_.clear();
+    romance_npc_gifts_.clear();
+    clear_server_romance_gift_bits();
+
+    std::vector<RawFriendlyItemEntry> raw_entries(kMaxSaneFriendlyItemEntries);
+    std::vector<uint16_t> grp_items(512u);
+
+    bool had_read_error = false;
+    const uint32_t char_limit = std::min<uint32_t>(chars.count, 0xFFFEu);
+    for (uint32_t ci = 0; ci < char_limit && !had_read_error; ++ci) {
+        bool is_marriageable = false;
+        uint32_t entry_cnt = 0;
+        if (!seh_read_char_romance_gifts(chars, ci, is_marriageable,
+                raw_entries.data(), kMaxSaneFriendlyItemEntries, entry_cnt)) {
+            had_read_error = true;
+            break;
+        }
+        if (!is_marriageable || entry_cnt == 0) {
+            continue;
+        }
+
+        std::vector<NearbyLoveInterestGift> npc_gifts;
+        for (uint32_t ei = 0; ei < entry_cnt; ++ei) {
+            const auto& re = raw_entries[ei];
+            if (re.reward_affinity <= 0 && re.reward_friendly <= 0) {
+                continue;
+            }
+            if (re.item_idx != 0xFFFFu && re.item_idx < items.count) {
+                NearbyLoveInterestGift g{};
+                g.item_idx = re.item_idx;
+                g.reward_affinity = re.reward_affinity;
+                g.reward_friendly = re.reward_friendly;
+                g.item_name = read_info_entry_name_str(items, re.item_idx);
+                npc_gifts.push_back(std::move(g));
+                romance_gift_item_keys_.insert(re.item_idx);
+                set_server_romance_gift_bit(re.item_idx);
+            }
+            if (re.group_idx != 0xFFFFu) {
+                uint32_t gcnt = 0;
+                if (re.group_idx >= item_groups.count ||
+                    !seh_read_item_group_items(item_groups, re.group_idx, grp_items.data(),
+                        static_cast<uint32_t>(grp_items.size()), gcnt)) {
+                    had_read_error = true;
+                    break;
+                }
+                for (uint32_t gi = 0; gi < gcnt; ++gi) {
+                    const uint16_t member_idx = grp_items[gi];
+                    if (member_idx == 0xFFFFu || member_idx >= items.count) continue;
+                    NearbyLoveInterestGift g{};
+                    g.item_idx = member_idx;
+                    g.reward_affinity = re.reward_affinity;
+                    g.reward_friendly = re.reward_friendly;
+                    g.item_name = read_info_entry_name_str(items, member_idx);
+                    npc_gifts.push_back(std::move(g));
+                    romance_gift_item_keys_.insert(member_idx);
+                    set_server_romance_gift_bit(member_idx);
+                }
+            }
+        }
+
+        if (!had_read_error && !npc_gifts.empty()) {
+            sort_and_dedup_love_interest_gifts(npc_gifts, 16u);
+            RomanceNpcEntry rec{};
+            rec.npc_name = read_info_entry_name_str(chars, ci);
+            if (rec.npc_name.empty()) {
+                rec.npc_name = "NPC #" + std::to_string(ci);
+            }
+            rec.gifts = std::move(npc_gifts);
+            romance_npc_gifts_.emplace(static_cast<uint16_t>(ci), std::move(rec));
+        }
+    }
+
+    if (had_read_error || romance_gift_item_keys_.empty()) {
+        romance_gift_item_keys_.clear();
+        romance_npc_gifts_.clear();
+        clear_server_romance_gift_bits();
+        return false;
+    }
+
+    g_server_romance_gift_ready.store(true, std::memory_order_release);
+    romance_gift_cache_built_ = true;
+    Logger::instance().info(
+        "Romance gift catalog built: %zu marriageable NPCs with gift tables, %zu unique protected gift items.",
+        romance_npc_gifts_.size(), romance_gift_item_keys_.size());
+    return true;
+}
+
+bool GameBridge::probe_nearby_love_interest_guide(const AutoLootConfig& cfg, NearbyLoveInterestGuide& out_guide,
+    uint32_t& out_protected_gift_item_count, float max_distance_m) {
+    out_guide = NearbyLoveInterestGuide{};
+    out_protected_gift_item_count = static_cast<uint32_t>(romance_gift_item_keys_.size());
+    if (!has_valid_engine_tls() || !syms_.can_scan_world()) {
+        return false;
+    }
+
+    RawWorldSnapshot world{};
+    if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
+        return false;
+    }
+    if (!build_romance_gift_cache_once()) {
+        return false;
+    }
+    out_protected_gift_item_count = static_cast<uint32_t>(romance_gift_item_keys_.size());
+
+    const float upm = resolve_units_per_meter(cfg, world.engine_default_radius);
+    const float max_dist_units = max_distance_m * upm;
+    const float max_dist_sq = max_dist_units * max_dist_units;
+
+    uint16_t found_char_idx = 0xFFFFu;
+    float found_dist_m = 0.0f;
+    for (uint32_t i = 0; i < world.prox_count; ++i) {
+        RawProximityEntry entry{};
+        if (!seh_read_prox_entry(world.prox_entries_base + static_cast<size_t>(i) * 0x28, entry)) {
+            continue;
+        }
+        if (!std::isfinite(entry.dist_sq) || entry.dist_sq < 0.0f) continue;
+        if (entry.dist_sq > max_dist_sq) break;
+
+        uint32_t key = 0;
+        uint8_t type = 0;
+        bool is_dead = false;
+        bool dead_drops = false;
+        void* lcomp = nullptr;
+        void* gcomp = nullptr;
+        uint32_t hier_parent = 0;
+        uint32_t hier_root = 0;
+        uint16_t char_key = 0;
+        bool is_alive_critter = false;
+        if (!seh_inspect_actor_basic(syms_, entry.actor, false, key, type, is_dead, dead_drops, lcomp, gcomp,
+                hier_parent, hier_root, char_key, is_alive_critter)) {
+            continue;
+        }
+        if (key == world.self_actor_key || type == kActorTypeGimmick || is_dead) {
+            continue;
+        }
+        if (romance_npc_gifts_.find(char_key) != romance_npc_gifts_.end()) {
+            found_char_idx = char_key;
+            found_dist_m = (entry.dist_sq > 0.0f) ? (std::sqrt(entry.dist_sq) / upm) : 0.0f;
+            break;
+        }
+    }
+
+    if (found_char_idx == 0xFFFFu) {
+        return true;
+    }
+
+    // Count owned copies of items in Main Inventory (bagType == 1).
+    std::unordered_map<uint16_t, uint32_t> owned_counts;
+    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
+        sell_scan_slots_.resize(kMaxSaneInventorySlots);
+        sell_scan_keys_.resize(kMaxSaneInventorySlots);
+        sell_scan_counts_.resize(kMaxSaneInventorySlots);
+        sell_scan_locked_.resize(kMaxSaneInventorySlots);
+    }
+    size_t occupied_count = 0;
+    uint32_t scanned_slots = 0;
+    if (seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
+            sell_scan_counts_.data(), reinterpret_cast<bool*>(sell_scan_locked_.data()), kMaxSaneInventorySlots,
+            occupied_count, scanned_slots)) {
+        for (size_t i = 0; i < occupied_count; ++i) {
+            if (sell_scan_counts_[i] > 0) {
+                const uint64_t add = static_cast<uint64_t>(sell_scan_counts_[i]);
+                auto& cur = owned_counts[sell_scan_keys_[i]];
+                cur = (add > 0xFFFFFFFFull - cur) ? 0xFFFFFFFFu : static_cast<uint32_t>(cur + add);
+            }
+        }
+    }
+
+    const auto& rec = romance_npc_gifts_.at(found_char_idx);
+    out_guide.found = true;
+    out_guide.char_idx = found_char_idx;
+    out_guide.distance_meters = found_dist_m;
+    out_guide.npc_name = rec.npc_name;
+    out_guide.gifts.reserve(std::min<size_t>(rec.gifts.size(), 10u));
+    for (size_t i = 0; i < rec.gifts.size() && i < 10u; ++i) {
+        NearbyLoveInterestGift g = rec.gifts[i];
+        const auto oit = owned_counts.find(g.item_idx);
+        g.owned_count = (oit != owned_counts.end()) ? oit->second : 0u;
+        out_guide.gifts.push_back(std::move(g));
+    }
+    return true;
+}
+
 bool GameBridge::build_mission_index_cache_once() {
     if (mission_cache_built_) {
         return true;
@@ -5313,6 +5622,18 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         }
     }
 
+    if (cfg.protect_romance_gift_items) {
+        if (!build_romance_gift_cache_once()) {
+            if (!logged_romance_gift_guard_unavailable_) {
+                logged_romance_gift_guard_unavailable_ = true;
+                Logger::instance().warn(
+                    "Auto-Sell paused (fail-closed): ProtectRomanceGiftItems=1 but love-interest gift tables could not be verified.");
+            }
+            return summary; // Fail closed: never auto-sell before the romance gift table is resolved.
+        }
+        logged_romance_gift_guard_unavailable_ = false;
+    }
+
     const uint8_t* kn_state_arr = nullptr;
     uint32_t kn_state_cnt = 0;
     const bool have_kn_state =
@@ -5329,6 +5650,9 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         cand.needed_by_active_quest =
             quest_guard_verified &&
             (active_quest_item_keys.find(cand.item_key) != active_quest_item_keys.end());
+        cand.is_romance_gift =
+            romance_gift_cache_built_ &&
+            (romance_gift_item_keys_.find(cand.item_key) != romance_gift_item_keys_.end());
 
         ItemStaticCacheEntry st{};
         if (lookup_item_static_cached(cand.item_key, st)) {
@@ -5380,6 +5704,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         (eff_cfg.protect_tools_and_utility ? kServerSellFlagProtectTools : 0u) |
         (eff_cfg.sell_learned_papers ? kServerSellFlagSellLearnedPapers : 0u) |
         (eff_cfg.protect_camp_donation_items ? kServerSellFlagProtectCampDonation : 0u) |
+        (eff_cfg.protect_romance_gift_items ? kServerSellFlagProtectRomanceGifts : 0u) |
         (eff_cfg.auto_open_loot_bags ? kServerSellFlagProtectLootBags : 0u);
     for (const auto& act : planned) {
         const uint8_t item_flags = sell_flags | (act.donate_to_camp ? kServerSellFlagDonateToCamp : 0u);
@@ -6071,6 +6396,21 @@ void GameBridge::dump_nearby_actors(const AutoLootConfig& cfg) {
                 dead_drops ? 1 : 0, raw_dead ? 1 : 0, static_cast<unsigned>(rolled), cnt58, cnt48);
         }
         ++listed;
+    }
+    NearbyLoveInterestGuide guide{};
+    uint32_t prot_gifts = 0;
+    if (probe_nearby_love_interest_guide(cfg, guide, prot_gifts, 25.0f) && guide.found) {
+        Logger::instance().info(
+            "--- Nearby Love Interest Gifting Guide: '%s' (charIdx=%u dist=%.1fm, %u total protected gift items) ---",
+            guide.npc_name.c_str(), static_cast<unsigned>(guide.char_idx), guide.distance_meters, prot_gifts);
+        for (const auto& g : guide.gifts) {
+            Logger::instance().info(
+                "  Gift: idx=%u name='%s' +Aff=%lld +Fr=%lld inBag=%u",
+                static_cast<unsigned>(g.item_idx), g.item_name.c_str(),
+                static_cast<long long>(g.reward_affinity),
+                static_cast<long long>(g.reward_friendly),
+                g.owned_count);
+        }
     }
     Logger::instance().info("--- End DumpNearby (%u actors listed) ---", listed);
     Logger::instance().flush();

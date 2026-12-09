@@ -138,6 +138,7 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"Header", "TabLootOff", nullptr, NAX_STR_FIELD(tab_loot_off)},
     {"Header", "TabSellOn", nullptr, NAX_STR_FIELD(tab_sell_on)},
     {"Header", "TabSellOff", nullptr, NAX_STR_FIELD(tab_sell_off)},
+    {"Header", "TabGifts", nullptr, NAX_STR_FIELD(tab_gifts)},
     {"Header", "TabHotkeys", nullptr, NAX_STR_FIELD(tab_hotkeys)},
 
     // [AutoLoot]
@@ -177,6 +178,7 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "SellProtectTools", nullptr, NAX_STR_FIELD(sell_protect_tools)},
     {"AutoSell", "SellProtectQuest", nullptr, NAX_STR_FIELD(sell_protect_quest)},
     {"AutoSell", "SellProtectCamp", nullptr, NAX_STR_FIELD(sell_protect_camp)},
+    {"AutoSell", "SellProtectRomanceGifts", nullptr, NAX_STR_FIELD(sell_protect_romance_gifts)},
     {"AutoSell", "SellKeepBestEquip", nullptr, NAX_STR_FIELD(sell_keep_best_equip)},
     {"AutoSell", "SellLearnedPapers", nullptr, NAX_STR_FIELD(sell_learned_papers)},
     {"AutoSell", "SecDefaultSell", nullptr, NAX_STR_FIELD(sec_default_sell)},
@@ -215,6 +217,20 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "StatsFmt", "Placeholders: {sold}, {silver}, {rate}", NAX_STR_FIELD(stats_fmt)},
     {"AutoSell", "BtnSellNow", nullptr, NAX_STR_FIELD(btn_sell_now)},
     {"AutoSell", "BtnResetSell", nullptr, NAX_STR_FIELD(btn_reset_sell)},
+
+    // [Gifts]
+    {"Gifts", "GiftsBannerNearFmt", "Placeholders: {name}, {dist}", NAX_STR_FIELD(gifts_banner_near_fmt)},
+    {"Gifts", "GiftsBannerNone", nullptr, NAX_STR_FIELD(gifts_banner_none)},
+    {"Gifts", "GiftsBannerSubNear", nullptr, NAX_STR_FIELD(gifts_banner_sub_near)},
+    {"Gifts", "GiftsBannerSubNone", nullptr, NAX_STR_FIELD(gifts_banner_sub_none)},
+    {"Gifts", "GiftsProtectToggleFmt", "Placeholders: {count}", NAX_STR_FIELD(gifts_protect_toggle_fmt)},
+    {"Gifts", "GiftsSecList", nullptr, NAX_STR_FIELD(gifts_sec_list)},
+    {"Gifts", "GiftsColItem", nullptr, NAX_STR_FIELD(gifts_col_item)},
+    {"Gifts", "GiftsColBonus", nullptr, NAX_STR_FIELD(gifts_col_bonus)},
+    {"Gifts", "GiftsColBag", nullptr, NAX_STR_FIELD(gifts_col_bag)},
+    {"Gifts", "GiftsInBagFmt", "Placeholders: {count}", NAX_STR_FIELD(gifts_in_bag_fmt)},
+    {"Gifts", "GiftsMissing", nullptr, NAX_STR_FIELD(gifts_missing)},
+    {"Gifts", "GiftsEmptyBody", nullptr, NAX_STR_FIELD(gifts_empty_body)},
 
     // [Hotkeys]
     {"Hotkeys", "HkBannerTitle", nullptr, NAX_STR_FIELD(hk_banner_title)},
@@ -321,6 +337,7 @@ LanguagePack make_builtin_english_pack() {
     s.tab_loot_off = L"LOOT (OFF)";
     s.tab_sell_on = L"SELL (ON)";
     s.tab_sell_off = L"SELL (OFF)";
+    s.tab_gifts = L"GIFTS";
     s.tab_hotkeys = L"HOTKEYS";
 
     s.range_fmt = L"LOOT RANGE:  {range} m";
@@ -355,6 +372,7 @@ LanguagePack make_builtin_english_pack() {
     s.sell_protect_tools = L"Keep 1 of Each Tool & Protect Ammo (Sell Extra Tools)";
     s.sell_protect_quest = L"Protect Active Quest Items & Materials";
     s.sell_protect_camp = L"Protect Camp-Donatable Items (Money, Food, Wood, Stone, Gear)";
+    s.sell_protect_romance_gifts = L"Protect Romance Gift Items (Witches & Love Interests)";
     s.sell_keep_best_equip = L"Keep Best Gear per Type (Spear, Bow, etc.)";
     s.sell_learned_papers = L"Sell Learned Papers, Books & Recipes (Sellable Only)";
     s.sec_default_sell = L"DEFAULT SELL THRESHOLD";
@@ -391,6 +409,19 @@ LanguagePack make_builtin_english_pack() {
     s.stats_fmt = L"Session Sold: {sold} stack(s)   |   Earned: +{silver} Silver   |   Rep Rate: {rate}%";
     s.btn_sell_now = L"Sell Now";
     s.btn_reset_sell = L"Reset Rules";
+
+    s.gifts_banner_near_fmt = L"Nearby: {name} ({dist}m)";
+    s.gifts_banner_none = L"No Marriageable NPC Nearby";
+    s.gifts_banner_sub_near = L"Top preferred gifts read live from Crimson Desert's character gift table.";
+    s.gifts_banner_sub_none = L"Stand within 25m of a Witch or marriageable NPC to see her favorite gifts.";
+    s.gifts_protect_toggle_fmt = L"Protect Romance Gifts from Auto-Sell ({count} items)";
+    s.gifts_sec_list = L"PREFERRED GIFTS (SORTED BY HIGHEST BONUS)";
+    s.gifts_col_item = L"GIFT ITEM";
+    s.gifts_col_bonus = L"BONUS";
+    s.gifts_col_bag = L"IN BAG";
+    s.gifts_in_bag_fmt = L"HAVE x{count}";
+    s.gifts_missing = L"0";
+    s.gifts_empty_body = L"Walk near a Witch or any marriageable NPC and open this tab to see which gifts she loves and which ones you already carry in your bag.";
 
     s.hk_banner_title = L"Click any row to rebind (Keyboard or Mouse 3/4/5)";
     s.hk_banner_sub = L"Tip: Turn off Auto-Loot to loot only on Manual Sweep.";
@@ -440,6 +471,7 @@ LanguagePack make_builtin_german_pack() {
     s.tab_loot_off = L"BEUTE (AUS)";
     s.tab_sell_on = L"VERKAUF (AN)";
     s.tab_sell_off = L"VERKAUF (AUS)";
+    s.tab_gifts = L"GESCHENKE";
     s.tab_hotkeys = L"TASTENBELEGUNG";
 
     s.range_fmt = L"SAMMELRADIUS:  {range} m";
@@ -474,6 +506,7 @@ LanguagePack make_builtin_german_pack() {
     s.sell_protect_tools = L"Je ein Werkzeug behalten & Munition schützen";
     s.sell_protect_quest = L"Gegenstände für aktive Quests schützen";
     s.sell_protect_camp = L"Lager-Spendengegenstände schützen (Geld, Nahrung, Holz, Stein)";
+    s.sell_protect_romance_gifts = L"Liebesgeschenke schützen (Hexen & Heiratskandidaten)";
     s.sell_keep_best_equip = L"Beste Ausrüstung je Typ behalten";
     s.sell_learned_papers = L"Gelernte Papiere, Bücher & Rezepte verkaufen";
     s.sec_default_sell = L"STANDARDREGEL FÜR DEN VERKAUF";
@@ -510,6 +543,19 @@ LanguagePack make_builtin_german_pack() {
     s.stats_fmt = L"Verkauft: {sold} Stapel   |   Erlös: +{silver} Silber   |   Preisfaktor: {rate}%";
     s.btn_sell_now = L"Jetzt verkaufen";
     s.btn_reset_sell = L"Regeln zurücksetzen";
+
+    s.gifts_banner_near_fmt = L"In der Nähe: {name} ({dist}m)";
+    s.gifts_banner_none = L"Kein Heirats-NPC in der Nähe";
+    s.gifts_banner_sub_near = L"Bevorzugte Geschenke live aus der Spieltabelle ausgelesen.";
+    s.gifts_banner_sub_none = L"Stelle dich bis zu 25 m neben eine Hexe oder einen Heirats-NPC.";
+    s.gifts_protect_toggle_fmt = L"Liebesgeschenke vor Verkauf schützen ({count} Items)";
+    s.gifts_sec_list = L"BEVORZUGTE GESCHENKE (NACH BONUS SORTIERT)";
+    s.gifts_col_item = L"GESCHENK";
+    s.gifts_col_bonus = L"BONUS";
+    s.gifts_col_bag = L"IM BEUTEL";
+    s.gifts_in_bag_fmt = L"x{count} DA";
+    s.gifts_missing = L"0";
+    s.gifts_empty_body = L"Gehe in die Nähe einer Hexe oder eines Heirats-NPCs, um hier ihre liebsten Geschenke und deinen aktuellen Bestand im Inventar zu sehen.";
 
     s.hk_banner_title = L"Zeile anklicken, dann Taste oder Maustaste 3, 4 oder 5 drücken";
     s.hk_banner_sub = L"Bei ausgeschalteter Automatik kannst du per Tastendruck sammeln.";
