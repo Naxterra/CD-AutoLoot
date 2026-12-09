@@ -794,6 +794,86 @@ std::string read_info_entry_name_str(const MissionMgrView& view, uint32_t idx) {
     return {};
 }
 
+struct L10nPoolView {
+    const char* buf = nullptr;
+    uint32_t size = 0;
+};
+
+bool seh_get_l10n_pool(void** g_l10n_mgr, L10nPoolView& out) noexcept {
+    out = L10nPoolView{};
+    __try {
+        if (!g_l10n_mgr) return false;
+        const auto* mgr = reinterpret_cast<const uint8_t*>(*g_l10n_mgr);
+        if (!mgr) return false;
+        const char* buf = *reinterpret_cast<const char* const*>(mgr + 0x58);
+        const uint32_t sz = *reinterpret_cast<const uint32_t*>(mgr + 0x60);
+        if (!buf || sz == 0 || sz > 64u * 1024u * 1024u) return false;
+        out.buf = buf;
+        out.size = sz;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out = L10nPoolView{};
+        return false;
+    }
+}
+
+bool seh_read_loc_string(const L10nPoolView& pool, const uint8_t* loc_obj,
+    char* out_buf, size_t cap, size_t& out_len) noexcept {
+    out_len = 0;
+    if (!out_buf || cap == 0) return false;
+    out_buf[0] = '\0';
+    if (!pool.buf || !loc_obj) return false;
+    __try {
+        const uint32_t off = *reinterpret_cast<const uint32_t*>(loc_obj + 0x18);
+        if (off >= pool.size) return false;
+        const char* src = pool.buf + off;
+        const size_t max_scan = std::min<size_t>(cap - 1, static_cast<size_t>(pool.size - off));
+        size_t n = 0;
+        while (n < max_scan && src[n] != '\0') {
+            out_buf[n] = src[n];
+            ++n;
+        }
+        out_buf[n] = '\0';
+        out_len = n;
+        return n > 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_buf[0] = '\0';
+        out_len = 0;
+        return false;
+    }
+}
+
+bool seh_read_info_loc_ptr(const MissionMgrView& view, uint32_t idx, size_t loc_field_offset,
+    const uint8_t*& out_loc_ptr) noexcept {
+    out_loc_ptr = nullptr;
+    if (!view.arr || idx >= view.count) return false;
+    __try {
+        const uint8_t* e = view.arr + static_cast<size_t>(idx) * 0x30u;
+        const auto* info_ptr = *reinterpret_cast<const uint8_t* const*>(e + 0x20);
+        if (!info_ptr) return false;
+        out_loc_ptr = *reinterpret_cast<const uint8_t* const*>(info_ptr + loc_field_offset);
+        return out_loc_ptr != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_loc_ptr = nullptr;
+        return false;
+    }
+}
+
+std::string read_info_display_name_str(const L10nPoolView& l10n, const MissionMgrView& view,
+    uint32_t idx, size_t loc_field_offset) {
+    if (l10n.buf) {
+        const uint8_t* loc_ptr = nullptr;
+        if (seh_read_info_loc_ptr(view, idx, loc_field_offset, loc_ptr)) {
+            char buf[512];
+            size_t len = 0;
+            if (seh_read_loc_string(l10n, loc_ptr, buf, sizeof(buf), len) && len > 0) {
+                return std::string(buf, len);
+            }
+        }
+    }
+    return read_info_entry_name_str(view, idx);
+}
+
 // Verified in CharacterInfo deserializer (0x017DCA19 -> 0x01834E00 -> 0x017DA730):
 //   CharacterInfo + 0x20: uint8_t is_marriageable
 //   CharacterInfo + 0x2E0: PA vector of 0x30-byte CharacterFriendlyItemData (_characterFriendlyItemDataList):
@@ -4567,6 +4647,24 @@ bool GameBridge::initialize(uintptr_t module_base) {
         Logger::instance().warn("ServerCampActorComponent::addCampDonationItemCount AOB did not resolve; camp donations will still credit resources but not quest counters.");
     }
 
+    // 22. LocalizationManager (0x730A0E8) for localized NPC and item display names in the Gifts guide.
+    const auto pat_l10n_mgr = parse_aob(
+        "8B 41 18 48 8B 0D ?? ?? ?? ?? 3B 41 60 72 08 48 8D 05 ?? ?? ?? ?? C3");
+    if (find_aob_unique_readable(code.data, code.size, pat_l10n_mgr, off)) {
+        static constexpr uint8_t op_mov_rcx[3] = {0x48, 0x8B, 0x0D};
+        uintptr_t mgr_va = 0;
+        if (off + 10 <= code.size &&
+            seh_resolve_rip_checked(code.data + off + 3, code.base_va + off + 3, op_mov_rcx, sizeof(op_mov_rcx), 3, 7, mgr_va) &&
+            is_in_module(mgr_va, module_base, syms_.image_size)) {
+            syms_.g_l10n_mgr = reinterpret_cast<void**>(mgr_va);
+            Logger::instance().info("Resolved g_l10n_mgr RVA=0x%llX",
+                static_cast<unsigned long long>(mgr_va - module_base));
+        }
+    }
+    if (!syms_.g_l10n_mgr) {
+        Logger::instance().warn("g_l10n_mgr AOB did not resolve; Gifts guide will fall back to internal item/NPC names.");
+    }
+
     g_server_syms = syms_;
     g_general_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_camp_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
@@ -4747,7 +4845,11 @@ bool GameBridge::build_romance_gift_cache_once() {
 
     romance_gift_item_keys_.clear();
     romance_npc_gifts_.clear();
+    romance_gift_group_members_.clear();
     clear_server_romance_gift_bits();
+
+    L10nPoolView l10n{};
+    seh_get_l10n_pool(syms_.g_l10n_mgr, l10n);
 
     std::vector<RawFriendlyItemEntry> raw_entries(kMaxSaneFriendlyItemEntries);
     std::vector<uint16_t> grp_items(512u);
@@ -4775,12 +4877,16 @@ bool GameBridge::build_romance_gift_cache_once() {
             if (re.item_idx != 0xFFFFu && re.item_idx < items.count) {
                 NearbyLoveInterestGift g{};
                 g.item_idx = re.item_idx;
+                g.is_group = false;
                 g.reward_affinity = re.reward_affinity;
                 g.reward_friendly = re.reward_friendly;
-                g.item_name = read_info_entry_name_str(items, re.item_idx);
+                // Verified in ItemStaticInfo (+0x90 -> LocalizedString*).
+                g.item_name = read_info_display_name_str(l10n, items, re.item_idx, 0x90u);
                 npc_gifts.push_back(std::move(g));
-                romance_gift_item_keys_.insert(re.item_idx);
-                set_server_romance_gift_bit(re.item_idx);
+                if (re.reward_affinity > 0) {
+                    romance_gift_item_keys_.insert(re.item_idx);
+                    set_server_romance_gift_bit(re.item_idx);
+                }
             }
             if (re.group_idx != 0xFFFFu) {
                 uint32_t gcnt = 0;
@@ -4790,17 +4896,44 @@ bool GameBridge::build_romance_gift_cache_once() {
                     had_read_error = true;
                     break;
                 }
+                std::vector<uint16_t> valid_members;
+                valid_members.reserve(gcnt);
                 for (uint32_t gi = 0; gi < gcnt; ++gi) {
                     const uint16_t member_idx = grp_items[gi];
                     if (member_idx == 0xFFFFu || member_idx >= items.count) continue;
+                    valid_members.push_back(member_idx);
+                }
+                if (valid_members.size() == 1u) {
+                    const uint16_t only_idx = valid_members[0];
                     NearbyLoveInterestGift g{};
-                    g.item_idx = member_idx;
+                    g.item_idx = only_idx;
+                    g.is_group = false;
                     g.reward_affinity = re.reward_affinity;
                     g.reward_friendly = re.reward_friendly;
-                    g.item_name = read_info_entry_name_str(items, member_idx);
+                    g.item_name = read_info_display_name_str(l10n, items, only_idx, 0x90u);
                     npc_gifts.push_back(std::move(g));
-                    romance_gift_item_keys_.insert(member_idx);
-                    set_server_romance_gift_bit(member_idx);
+                    if (re.reward_affinity > 0) {
+                        romance_gift_item_keys_.insert(only_idx);
+                        set_server_romance_gift_bit(only_idx);
+                    }
+                } else if (valid_members.size() > 1u) {
+                    // Collapse broad ItemGroupInfo categories (e.g. all flowerpots/foods) into one UI row
+                    // and do not lock hundreds of generic category items in the Auto-Sell protection bitset.
+                    if (romance_gift_group_members_.find(re.group_idx) == romance_gift_group_members_.end()) {
+                        std::sort(valid_members.begin(), valid_members.end());
+                        valid_members.erase(std::unique(valid_members.begin(), valid_members.end()), valid_members.end());
+                        romance_gift_group_members_.emplace(re.group_idx, std::move(valid_members));
+                    }
+                    const auto& cached_members = romance_gift_group_members_.at(re.group_idx);
+                    NearbyLoveInterestGift g{};
+                    g.group_idx = re.group_idx;
+                    g.is_group = true;
+                    g.reward_affinity = re.reward_affinity;
+                    g.reward_friendly = re.reward_friendly;
+                    g.item_name = format_gift_group_label(
+                        read_info_entry_name_str(item_groups, re.group_idx),
+                        static_cast<uint32_t>(cached_members.size()));
+                    npc_gifts.push_back(std::move(g));
                 }
             }
         }
@@ -4808,7 +4941,8 @@ bool GameBridge::build_romance_gift_cache_once() {
         if (!had_read_error && !npc_gifts.empty()) {
             sort_and_dedup_love_interest_gifts(npc_gifts, 16u);
             RomanceNpcEntry rec{};
-            rec.npc_name = read_info_entry_name_str(chars, ci);
+            // Verified in UIGamePlayControlCharacterTooltip (CharacterInfo + 0x110 -> LocalizedString*).
+            rec.npc_name = read_info_display_name_str(l10n, chars, ci, 0x110u);
             if (rec.npc_name.empty()) {
                 rec.npc_name = "NPC #" + std::to_string(ci);
             }
@@ -4820,6 +4954,7 @@ bool GameBridge::build_romance_gift_cache_once() {
     if (had_read_error || romance_gift_item_keys_.empty()) {
         romance_gift_item_keys_.clear();
         romance_npc_gifts_.clear();
+        romance_gift_group_members_.clear();
         clear_server_romance_gift_bits();
         return false;
     }
@@ -4827,8 +4962,8 @@ bool GameBridge::build_romance_gift_cache_once() {
     g_server_romance_gift_ready.store(true, std::memory_order_release);
     romance_gift_cache_built_ = true;
     Logger::instance().info(
-        "Romance gift catalog built: %zu marriageable NPCs with gift tables, %zu unique protected gift items.",
-        romance_npc_gifts_.size(), romance_gift_item_keys_.size());
+        "Romance gift catalog built: %zu NPCs with gift tables, %zu direct signature romance gift items protected (l10n=%d).",
+        romance_npc_gifts_.size(), romance_gift_item_keys_.size(), l10n.buf ? 1 : 0);
     return true;
 }
 
@@ -4921,8 +5056,22 @@ bool GameBridge::probe_nearby_love_interest_guide(const AutoLootConfig& cfg, Nea
     out_guide.gifts.reserve(std::min<size_t>(rec.gifts.size(), 10u));
     for (size_t i = 0; i < rec.gifts.size() && i < 10u; ++i) {
         NearbyLoveInterestGift g = rec.gifts[i];
-        const auto oit = owned_counts.find(g.item_idx);
-        g.owned_count = (oit != owned_counts.end()) ? oit->second : 0u;
+        if (!g.is_group) {
+            const auto oit = owned_counts.find(g.item_idx);
+            g.owned_count = (oit != owned_counts.end()) ? oit->second : 0u;
+        } else {
+            uint64_t total = 0;
+            const auto git = romance_gift_group_members_.find(g.group_idx);
+            if (git != romance_gift_group_members_.end()) {
+                for (uint16_t member_idx : git->second) {
+                    const auto oit = owned_counts.find(member_idx);
+                    if (oit != owned_counts.end()) {
+                        total += oit->second;
+                    }
+                }
+            }
+            g.owned_count = (total > 0xFFFFFFFFull) ? 0xFFFFFFFFu : static_cast<uint32_t>(total);
+        }
         out_guide.gifts.push_back(std::move(g));
     }
     return true;
@@ -6405,8 +6554,10 @@ void GameBridge::dump_nearby_actors(const AutoLootConfig& cfg) {
             guide.npc_name.c_str(), static_cast<unsigned>(guide.char_idx), guide.distance_meters, prot_gifts);
         for (const auto& g : guide.gifts) {
             Logger::instance().info(
-                "  Gift: idx=%u name='%s' +Aff=%lld +Fr=%lld inBag=%u",
-                static_cast<unsigned>(g.item_idx), g.item_name.c_str(),
+                "  Gift: %s=%u name='%s' +Aff=%lld +Fr=%lld inBag=%u",
+                g.is_group ? "groupIdx" : "itemIdx",
+                static_cast<unsigned>(g.is_group ? g.group_idx : g.item_idx),
+                g.item_name.c_str(),
                 static_cast<long long>(g.reward_affinity),
                 static_cast<long long>(g.reward_friendly),
                 g.owned_count);

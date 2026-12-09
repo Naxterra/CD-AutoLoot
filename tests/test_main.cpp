@@ -2775,17 +2775,24 @@ bool romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips(co
 
 bool love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly(const char* current_test_name) {
     std::vector<nax::NearbyLoveInterestGift> gifts = {
-        {101u, 10, 50, 1, "LowAff"},
-        {102u, 100, 20, 2, "BestAff"},
-        {101u, 80, 10, 1, "HigherAffSameItem"},
-        {0xFFFFu, 999, 999, 0, "Invalid"},
-        {103u, 0, 60, 0, "FriendlyOnly"},
+        {101u, 0xFFFFu, false, 10, 50, 1, "LowAff"},
+        {102u, 0xFFFFu, false, 100, 20, 2, "BestAff"},
+        {101u, 0xFFFFu, false, 80, 10, 1, "HigherAffSameItem"},
+        {0xFFFFu, 0xFFFFu, false, 999, 999, 0, "InvalidDirect"},
+        {0xFFFFu, 7u, true, 6, 20, 3, "Any FlowerPot (42)"},
+        {0xFFFFu, 7u, true, 4, 10, 3, "DupGroupLower"},
+        {0xFFFFu, 0xFFFFu, true, 500, 500, 0, "InvalidGroup"},
+        {103u, 0xFFFFu, false, 0, 60, 0, "FriendlyOnly"},
     };
-    nax::sort_and_dedup_love_interest_gifts(gifts, 3u);
-    CHECK(gifts.size() == 3u);
-    CHECK(gifts[0].item_idx == 102u && gifts[0].reward_affinity == 100);
-    CHECK(gifts[1].item_idx == 101u && gifts[1].reward_affinity == 80);
-    CHECK(gifts[2].item_idx == 103u && gifts[2].reward_friendly == 60);
+    nax::sort_and_dedup_love_interest_gifts(gifts, 4u);
+    CHECK(gifts.size() == 4u);
+    CHECK(!gifts[0].is_group && gifts[0].item_idx == 102u && gifts[0].reward_affinity == 100);
+    CHECK(!gifts[1].is_group && gifts[1].item_idx == 101u && gifts[1].reward_affinity == 80);
+    CHECK(gifts[2].is_group && gifts[2].group_idx == 7u && gifts[2].reward_affinity == 6);
+    CHECK(!gifts[3].is_group && gifts[3].item_idx == 103u && gifts[3].reward_friendly == 60);
+
+    CHECK(nax::format_gift_group_label("ItemGroup_Friendly_Flower_Pot", 42u) == "Any Flower Pot (42)");
+    CHECK(nax::format_gift_group_label("", 12u) == "Any Gift Group (12)");
 
     const auto en = nax::make_builtin_english_pack();
     const auto de = nax::make_builtin_german_pack();

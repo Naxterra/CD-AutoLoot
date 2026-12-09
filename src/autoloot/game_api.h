@@ -91,6 +91,8 @@ struct ResolvedSymbols {
 
     // StageInfoManager (0x73F3E88) for resolving world coordinates of nearby untaken quests
     void** g_stage_info_mgr = nullptr;
+    // LocalizationManager (0x730A0E8) for resolving localized UI display names of NPCs and gift items
+    void** g_l10n_mgr = nullptr;
 
     bool can_scan_world() const noexcept {
         return g_game_client != nullptr && g_client_net != nullptr;
@@ -385,6 +387,7 @@ private:
     bool romance_gift_cache_built_ = false;
     std::unordered_set<uint16_t> romance_gift_item_keys_;
     std::unordered_map<uint16_t, RomanceNpcEntry> romance_npc_gifts_;
+    std::unordered_map<uint16_t, std::vector<uint16_t>> romance_gift_group_members_;
 };
 
 } // namespace nax

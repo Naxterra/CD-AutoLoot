@@ -580,6 +580,8 @@ bool is_valid_server_timer_handler_vtable(
 
 struct NearbyLoveInterestGift {
     uint16_t item_idx = 0xFFFFu;
+    uint16_t group_idx = 0xFFFFu;
+    bool is_group = false;
     int64_t reward_affinity = 0;
     int64_t reward_friendly = 0;
     uint32_t owned_count = 0;
@@ -594,8 +596,12 @@ struct NearbyLoveInterestGuide {
     std::vector<NearbyLoveInterestGift> gifts;
 };
 
-// Sorts gifts by highest reward_affinity, then highest reward_friendly, then item_idx ascending, deduplicating by item_idx
-// (keeping the highest bonus per item) and capping at max_entries.
+// Formats a raw ItemGroupInfo internal identifier (for example "ItemGroup_FlowerPot") into a clean UI label
+// such as "Any FlowerPot (42)".
+std::string format_gift_group_label(std::string_view raw_group_name, uint32_t member_count);
+
+// Sorts gifts by highest reward_affinity, then highest reward_friendly, then direct items before groups,
+// deduplicating direct items by item_idx and collapsed groups by group_idx, capped at max_entries.
 void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gifts, size_t max_entries = 10u);
 
 } // namespace nax

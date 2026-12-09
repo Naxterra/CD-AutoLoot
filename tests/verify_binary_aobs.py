@@ -423,6 +423,14 @@ def run_all(exe_path: str) -> int:
         assert code[o_mis + 8 : o_mis + 11] == b"\x48\x8B\x0D"
         assert_writable(rip_rel(code, cva, o_mis + 8, 3, 7), "g_mission_static_info_mgr")
 
+        # Localization manager for live Gifts display names: g_l10n_mgr
+        o_l10n = find_unique(
+            code, cva,
+            "8B 41 18 48 8B 0D ?? ?? ?? ?? 3B 41 60 72 08 48 8D 05 ?? ?? ?? ?? C3"
+        )
+        assert code[o_l10n + 3 : o_l10n + 6] == b"\x48\x8B\x0D"
+        assert_writable(rip_rel(code, cva, o_l10n + 3, 3, 7), "g_l10n_mgr")
+
     def test_inspect_ui_phase_and_server_holder_offsets_verified():
         # Verify Crimson Desert's interaction gate: mov rcx, [g_game_client]; mov rax, [rcx+0x78]; cmp byte ptr [rax+0x32], 0x0D
         o_gc = find_unique(code, cva, "48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 8B 01 48 8D 4D 80 48 89 4C 24 70 C7 44 24 78 00 00 00 00")

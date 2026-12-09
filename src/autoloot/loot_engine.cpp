@@ -1424,6 +1424,51 @@ bool is_valid_server_timer_handler_vtable(
     return true;
 }
 
+std::string format_gift_group_label(std::string_view raw_group_name, uint32_t member_count) {
+    std::string s(raw_group_name);
+    auto strip_prefix_ci = [](std::string& str, std::string_view prefix) {
+        if (str.size() < prefix.size()) return false;
+        for (size_t i = 0; i < prefix.size(); ++i) {
+            const char a = str[i];
+            const char b = prefix[i];
+            const char la = (a >= 'A' && a <= 'Z') ? static_cast<char>(a - 'A' + 'a') : a;
+            const char lb = (b >= 'A' && b <= 'Z') ? static_cast<char>(b - 'A' + 'a') : b;
+            if (la != lb) return false;
+        }
+        str.erase(0, prefix.size());
+        return true;
+    };
+    static constexpr std::string_view kPrefixes[] = {
+        "ItemGroup_Friendly_", "ItemGroup_Gift_", "ItemGroup_", "Group_Friendly_", "Group_", "IG_", "Friendly_", "Gift_"
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        for (const auto p : kPrefixes) {
+            if (strip_prefix_ci(s, p)) break;
+        }
+    }
+    std::string clean;
+    clean.reserve(s.size() + 20);
+    bool prev_space = true;
+    for (char c : s) {
+        if (c == '_' || c == '-' || c == '\t' || c == ' ') {
+            if (!prev_space) {
+                clean.push_back(' ');
+                prev_space = true;
+            }
+        } else {
+            clean.push_back(c);
+            prev_space = false;
+        }
+    }
+    while (!clean.empty() && clean.back() == ' ') {
+        clean.pop_back();
+    }
+    if (clean.empty()) {
+        clean = "Gift Group";
+    }
+    return "Any " + clean + " (" + std::to_string(member_count) + ")";
+}
+
 void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gifts, size_t max_entries) {
     if (gifts.empty()) {
         return;
@@ -1431,16 +1476,19 @@ void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gif
     auto better = [](const NearbyLoveInterestGift& a, const NearbyLoveInterestGift& b) noexcept {
         if (a.reward_affinity != b.reward_affinity) return a.reward_affinity > b.reward_affinity;
         if (a.reward_friendly != b.reward_friendly) return a.reward_friendly > b.reward_friendly;
-        return a.item_idx < b.item_idx;
+        if (a.is_group != b.is_group) return !a.is_group;
+        return a.is_group ? (a.group_idx < b.group_idx) : (a.item_idx < b.item_idx);
     };
     std::sort(gifts.begin(), gifts.end(), better);
     std::vector<NearbyLoveInterestGift> dedup;
     dedup.reserve(std::min<size_t>(gifts.size(), max_entries));
     for (auto& g : gifts) {
-        if (g.item_idx == 0xFFFFu) continue;
+        if (!g.is_group && g.item_idx == 0xFFFFu) continue;
+        if (g.is_group && g.group_idx == 0xFFFFu) continue;
         bool seen = false;
         for (const auto& ex : dedup) {
-            if (ex.item_idx == g.item_idx) {
+            if (ex.is_group == g.is_group &&
+                (g.is_group ? (ex.group_idx == g.group_idx) : (ex.item_idx == g.item_idx))) {
                 seen = true;
                 break;
             }
