@@ -874,9 +874,9 @@ std::string read_info_display_name_str(const L10nPoolView& l10n, const MissionMg
     return read_info_entry_name_str(view, idx);
 }
 
-// Verified in CharacterInfo deserializer (0x017DCA19 -> 0x01834E00 -> 0x017DA730):
+// Verified in CharacterInfo deserializer (v1.0.0.3999 RVA 0x017FF2D6 -> 0x017FF2F1 -> 0x017FF300):
 //   CharacterInfo + 0x20: uint8_t is_marriageable
-//   CharacterInfo + 0x2E0: PA vector of 0x30-byte CharacterFriendlyItemData (_characterFriendlyItemDataList):
+//   CharacterInfo + 0x2E8: PA vector of 0x30-byte CharacterFriendlyItemData (_characterFriendlyItemDataList):
 //     +0x00: uint16_t _itemInfoToDeliver, +0x02: uint16_t _itemGroupInfoToDeliver,
 //     +0x20: int64_t _rewardFriendly, +0x28: int64_t _rewardAffinity.
 bool seh_read_char_romance_gifts(const MissionMgrView& char_view, uint32_t char_idx,
@@ -892,8 +892,8 @@ bool seh_read_char_romance_gifts(const MissionMgrView& char_view, uint32_t char_
         if (!out_is_marriageable) {
             return true;
         }
-        const auto* vec_data = *reinterpret_cast<const uint8_t* const*>(ci + 0x2E0);
-        const uint32_t vec_cnt = *reinterpret_cast<const uint32_t*>(ci + 0x2E8);
+        const auto* vec_data = *reinterpret_cast<const uint8_t* const*>(ci + 0x2E8);
+        const uint32_t vec_cnt = *reinterpret_cast<const uint32_t*>(ci + 0x2F0);
         if (vec_cnt == 0) {
             return true;
         }
@@ -4894,7 +4894,13 @@ bool GameBridge::build_bird_item_cache_once() {
     if (bird_item_cache_built_) {
         return true;
     }
+    const uint64_t now_ms = GetTickCount64();
+    if (last_bird_cache_build_fail_ms_ != 0 && now_ms >= last_bird_cache_build_fail_ms_ &&
+        (now_ms - last_bird_cache_build_fail_ms_) < 15000u) {
+        return false;
+    }
     if (!syms_.g_character_static_info_mgr || !syms_.g_tribe_info_mgr) {
+        last_bird_cache_build_fail_ms_ = now_ms;
         return false;
     }
     MissionMgrView chars{};
@@ -4935,12 +4941,18 @@ bool GameBridge::build_romance_gift_cache_once() {
     if (romance_gift_cache_built_) {
         return true;
     }
+    const uint64_t now_ms = GetTickCount64();
+    if (last_romance_gift_build_fail_ms_ != 0 && now_ms >= last_romance_gift_build_fail_ms_ &&
+        (now_ms - last_romance_gift_build_fail_ms_) < 15000u) {
+        return false;
+    }
     MissionMgrView chars{};
     MissionMgrView items{};
     MissionMgrView item_groups{};
     if (!seh_get_mission_mgr_view(syms_.g_character_static_info_mgr, chars) ||
         !seh_get_mission_mgr_view(syms_.g_item_static_info_mgr, items) ||
         !seh_get_mission_mgr_view(syms_.g_item_group_info_mgr, item_groups)) {
+        last_romance_gift_build_fail_ms_ = now_ms;
         return false;
     }
 
@@ -5057,9 +5069,11 @@ bool GameBridge::build_romance_gift_cache_once() {
         romance_npc_gifts_.clear();
         romance_gift_group_members_.clear();
         clear_server_romance_gift_bits();
+        last_romance_gift_build_fail_ms_ = now_ms;
         return false;
     }
 
+    last_romance_gift_build_fail_ms_ = 0;
     g_server_romance_gift_ready.store(true, std::memory_order_release);
     romance_gift_cache_built_ = true;
     Logger::instance().info(
@@ -5182,8 +5196,14 @@ bool GameBridge::build_mission_index_cache_once() {
     if (mission_cache_built_) {
         return true;
     }
+    const uint64_t now_ms = GetTickCount64();
+    if (last_mission_cache_build_fail_ms_ != 0 && now_ms >= last_mission_cache_build_fail_ms_ &&
+        (now_ms - last_mission_cache_build_fail_ms_) < 15000u) {
+        return false;
+    }
     MissionMgrView view{};
     if (!seh_get_mission_mgr_view(syms_.g_mission_static_info_mgr, view)) {
+        last_mission_cache_build_fail_ms_ = now_ms;
         return false;
     }
     MissionMgrView items{};
@@ -5855,6 +5875,46 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
     }
     summary.scanned_slots = scanned_slots;
 
+    // Compute a fast FNV-1a fingerprint over main inventory slots and Auto-Sell rules so we skip
+    // redundant quest-table walks and candidate evaluation while nothing in the bag changed.
+    auto fnv_mix = [](uint64_t h, uint64_t v) noexcept -> uint64_t {
+        h ^= v;
+        return h * 1099511628211ull;
+    };
+    uint64_t sell_fp = 14695981039346656037ull;
+    sell_fp = fnv_mix(sell_fp, occupied_count);
+    for (size_t i = 0; i < occupied_count; ++i) {
+        sell_fp = fnv_mix(sell_fp, sell_scan_slots_[i]);
+        sell_fp = fnv_mix(sell_fp, sell_scan_keys_[i]);
+        sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(sell_scan_counts_[i]));
+        sell_fp = fnv_mix(sell_fp, sell_scan_locked_[i]);
+    }
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.protect_tools_and_utility) |
+        (static_cast<uint64_t>(cfg.protect_active_quest_items) << 1) |
+        (static_cast<uint64_t>(cfg.protect_camp_donation_items) << 2) |
+        (static_cast<uint64_t>(cfg.protect_romance_gift_items) << 3) |
+        (static_cast<uint64_t>(cfg.keep_best_equipment_per_type) << 4) |
+        (static_cast<uint64_t>(cfg.sell_learned_papers) << 5) |
+        (static_cast<uint64_t>(cfg.auto_open_loot_bags) << 6));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_default_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_equipment_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_edibles_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_materials_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_critters_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_fish_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_tools_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_sockets_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_housing_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_junk_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_exclude_item_keys.size()));
+
+    if (!forced_manual && has_idle_sell_fingerprint_ &&
+        sell_fp == last_idle_sell_fingerprint_ &&
+        now_ms >= last_idle_sell_eval_ms_ &&
+        (now_ms - last_idle_sell_eval_ms_) < 5000u) {
+        return summary;
+    }
+
     // Fail closed when ProtectActiveQuestItems is enabled and quest metadata cannot be verified,
     // so Auto-Sell can never liquidate active quest materials after a game update or transient read fault.
     std::unordered_set<uint16_t> active_quest_item_keys;
@@ -5966,6 +6026,14 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
             sell_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms);
             ++summary.dispatched_sells;
         }
+    }
+
+    if (summary.dispatched_sells == 0) {
+        last_idle_sell_fingerprint_ = sell_fp;
+        last_idle_sell_eval_ms_ = now_ms;
+        has_idle_sell_fingerprint_ = true;
+    } else {
+        has_idle_sell_fingerprint_ = false;
     }
 
     return summary;

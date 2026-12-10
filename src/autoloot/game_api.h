@@ -278,7 +278,7 @@ public:
     bool probe_world_and_inventory(bool& out_world_ready, InventoryCapacity& out_inv) noexcept;
 
     // Contextual Gifting Guide: finds the nearest marriageable NPC within max_distance_m (default 25m),
-    // resolves her top preferred gifts from CharacterInfo + 0x2E0 (_characterFriendlyItemDataList), and counts
+    // resolves her top preferred gifts from CharacterInfo + 0x2E8 (_characterFriendlyItemDataList), and counts
     // how many of each gift are currently in Main Inventory.
     bool probe_nearby_love_interest_guide(const AutoLootConfig& cfg, NearbyLoveInterestGuide& out_guide,
         uint32_t& out_protected_gift_item_count, float max_distance_m = 25.0f);
@@ -389,6 +389,12 @@ private:
         std::vector<NearbyLoveInterestGift> gifts;
     };
     bool romance_gift_cache_built_ = false;
+    uint64_t last_romance_gift_build_fail_ms_ = 0;
+    uint64_t last_mission_cache_build_fail_ms_ = 0;
+    uint64_t last_bird_cache_build_fail_ms_ = 0;
+    uint64_t last_idle_sell_fingerprint_ = 0;
+    uint64_t last_idle_sell_eval_ms_ = 0;
+    bool has_idle_sell_fingerprint_ = false;
     std::unordered_set<uint16_t> romance_gift_item_keys_;
     std::unordered_map<uint16_t, RomanceNpcEntry> romance_npc_gifts_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> romance_gift_group_members_;
