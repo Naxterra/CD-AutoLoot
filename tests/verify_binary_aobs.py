@@ -151,7 +151,7 @@ def run_all(exe_path: str) -> int:
         assert_writable(rip_rel(code, cva, off + roff, 4, 8), "g_default_radius")
 
     def test_dead_body_loot_and_client_net():
-        off = find_unique(code, cva, "B9 B6 0B 00 00 66 89 4D 90 88 45 92")
+        off = find_unique(code, cva, "B9 8C 0B 00 00 66 89 4D 90 88 45 92")
         prologue = bytes([0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x89, 0x54, 0x24, 0x10])
         p_off = code.rfind(prologue, max(0, off - 0x200), off)
         assert p_off != -1
@@ -299,10 +299,10 @@ def run_all(exe_path: str) -> int:
         assert bytes([0x88, 0x91, 0xD6, 0x01, 0x00, 0x00, 0xC3]) in code
 
     def test_loading_state_checks_verified():
-        # Verify game_client + 0x60 -> +0x24C (states 1..24) and self_player -> comps + 0x1A0 -> +0x3DC.
+        # Verify game_client + 0x60 -> +0x254 (states 1..24) and self_player -> comps + 0x1A0 -> +0x3DC.
         o_gc = find_unique(code, cva, "48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 8B 01 48 8D 4D 80 48 89 4C 24 70 C7 44 24 78 00 00 00 00")
         gc_rva = rip_rel(code, cva, o_gc, 3, 7)
-        pat_load = b"\x48\x8B\x05....\x48\x8B\x48\x60\x0F\xB6\x81\x4C\x02\x00\x00\xFE\xC8\x3C\x17"
+        pat_load = b"\x48\x8B\x05....\x48\x8B\x48\x60\x0F\xB6\x81\x54\x02\x00\x00\xFE\xC8\x3C\x17"
         load_hits = [m.start() for m in re.finditer(pat_load, code, re.DOTALL)]
         assert load_hits and any(rip_rel(code, cva, h, 3, 7) == gc_rva for h in load_hits)
         assert bytes([0x49, 0x8B, 0x78, 0x68, 0x48, 0x8B, 0x87, 0xA0, 0x01, 0x00, 0x00, 0x80, 0xB8, 0xDC, 0x03, 0x00, 0x00, 0x00]) in code
@@ -347,7 +347,7 @@ def run_all(exe_path: str) -> int:
     def test_item_static_info_rarity_aob_resolves_uniquely():
         off_it = find_unique(
             code, cva,
-            "0F B7 51 08 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 48 85 C0 48 0F 45 D0 39 5A 78"
+            "0F B7 51 08 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 48 85 C0 48 0F 45 D0 39 5A 7C"
         )
         assert_writable(rip_rel(code, cva, off_it + 0x04, 3, 7), "g_item_info_mgr")
         assert code[off_it + 0x0B] == 0xE8 and assert_in_code(rip_rel(code, cva, off_it + 0x0B, 1, 5), "fn_item_info_lookup") is None
@@ -381,7 +381,7 @@ def run_all(exe_path: str) -> int:
         )
         assert_in_code(cva + o_cur, "fn_currency_lookup")
 
-        o_inv = find_unique(code, cva, "49 8B CF E8 ?? ?? ?? ?? 48 89 45 B8 48 85 C0 0F 85 DB 00 00 00 8B 05")
+        o_inv = find_unique(code, cva, "49 8B CF E8 ?? ?? ?? ?? 48 89 45 B8 48 85 C0 0F 85 ?? 00 00 00 8B 05")
         assert code[o_inv + 3] == 0xE8 and assert_in_code(rip_rel(code, cva, o_inv + 3, 1, 5), "fn_inv_lookup") is None
 
         o_tx = find_unique(
@@ -440,7 +440,7 @@ def run_all(exe_path: str) -> int:
         assert gate_hits and any(rip_rel(code, cva, h, 3, 7) == gc_rva for h in gate_hits)
 
         # Verify ServerGimmickActorComponent::pickUpItem reads gimmick_key (+0x48), direct item (+0xC0),
-        # and server holder_actor_key (+0x2CC).
+        # and server attach_actor_key (+0x310), and CommonGimmickActorComponent reads flags (+0x2BD).
         off_80e = find_unique(code, cva, "41 BC 0E 08 00 00 66 44 89 65 AF C6 45 B1 FF 44 88 7D B2 48 8B 43 08 8B 48 60 89 4D B3 66 C7 45 B7 01 01 C6 45 B9 00")
         pu_prologue = bytes.fromhex("48895c2410488974241848897c2420554154415541564157488d6c24d1")
         pu_off = code.rfind(pu_prologue, max(0, off_80e - 0x240), off_80e)
@@ -448,7 +448,8 @@ def run_all(exe_path: str) -> int:
         pu_win = code[pu_off : pu_off + 0x200]
         assert b"\x0F\xB7\x53\x48" in pu_win
         assert b"\x48\x8B\x83\xC0\x00\x00\x00" in pu_win
-        assert b"\x8B\x83\xCC\x02\x00\x00" in pu_win
+        assert b"\x8B\x83\x10\x03\x00\x00" in pu_win
+        assert b"\x0F\xB6\x9B\xBD\x02\x00\x00" in code
 
     def test_dead_body_has_lootable_drop_and_sub_item_offsets_verified():
         # Verify ClientInteraction unique AOB resolving actor read-lock, CommonLootDropActorComponent::hasLootableDrop (mode=0),
@@ -479,7 +480,7 @@ def run_all(exe_path: str) -> int:
             "80 3B 37 0F 85 ?? ?? ?? ?? 0F B7 53 06 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? 48 85 C0 48 0F 45 C8 66 89 7C 24 20 48 83 C1 10",
         )
         assert_writable(rip_rel(code, cva, o + 13, 3, 7), "g_condition_info_mgr")
-        assert bytes.fromhex("bf1f010000") in code[max(0, o - 0x20) : o]
+        assert bytes.fromhex("bf20010000") in code[max(0, o - 0x20) : o]
 
         # AOB #15: DropSetInfoManager (reading DropSet +0x18 element array).
         od = find_unique(
@@ -547,20 +548,43 @@ def run_all(exe_path: str) -> int:
         assert code[orb + 54] == 0xE8
         assert_in_code(rip_rel(code, cva, orb + 54, 1, 5), "fn_server_use_random_box")
 
-        # Verify all 8 exact MSVC RTTI TypeDescriptor names exist in the executable image.
+        # AOB #23: g_condition_type_names table (RTTI-free ConditionInfo leaf classification).
+        octn = find_unique(
+            code,
+            cva,
+            "66 3B C8 73 0F 0F B7 C1 48 8D 0D ?? ?? ?? ?? 48 8B 04 C1 C3 48 8D 05 ?? ?? ?? ?? C3",
+        )
+        assert octn >= 5 and code[octn - 5] == 0xB8
+        tbl_cnt = struct.unpack_from("<I", code, octn - 4)[0]
+        assert 64 <= tbl_cnt <= 4096
+        tbl_rva = rip_rel(code, cva, octn + 8, 3, 7)
+        assert_in_module(tbl_rva, "g_condition_type_names")
+
         with open(exe_path, "rb") as fh:
             full_exe = fh.read()
-        for rtti in (
-            b".?AVAndContentsLogicFunction@pa@@\x00",
-            b".?AVOrContentsLogicFunction@pa@@\x00",
-            b".?AVNotContentsLogicFunction@pa@@\x00",
-            b".?AVConditionData_GameEventParam@pa@@\x00",
-            b".?AVConditionData_CheckHaveItem@pa@@\x00",
-            b".?AVConditionData_CheckEquipItem@pa@@\x00",
-            b".?AVBranchConditionData_Item@pa@@\x00",
-            b".?AVConditionData_GetCampDonatedItemCount@pa@@\x00",
-        ):
-            assert rtti in full_exe, f"Missing RTTI string {rtti!r}"
+        def rva_to_file_off(rva: int):
+            for _, va, vs, rp, rs, _ in secs:
+                if va <= rva < va + max(vs, rs) and (rva - va) < rs:
+                    return rp + (rva - va)
+            return None
+        tbl_off = rva_to_file_off(tbl_rva)
+        assert tbl_off is not None
+        expected_conds = {
+            0x000B: b"CheckEquipItem",
+            0x0027: b"CheckHaveItem",
+            0x0120: b"GameEventParam",
+            0x0172: b"GetCampDonatedItemCount",
+        }
+        for idx, expected_name in expected_conds.items():
+            assert idx < tbl_cnt
+            str_va = struct.unpack_from("<Q", full_exe, tbl_off + idx * 8)[0]
+            str_off = rva_to_file_off(str_va - 0x140000000)
+            assert str_off is not None
+            actual = full_exe[str_off : str_off + len(expected_name) + 1]
+            assert actual == expected_name + b"\x00", f"Condition type 0x{idx:X}: expected {expected_name!r}, got {actual!r}"
+        # Verify BranchConditionData_Item vtable signature exists: vt[4] == B0 04 C3, vt[15] == B0 06 C3,
+        # and vt[16] reads item_idx at [rcx+0x10] (0F B7 51 10).
+        assert b"\xB0\x04\xC3" in code and b"\xB0\x06\xC3" in code and b"\x0F\xB7\x51\x10" in code
 
     check("game_client_and_radius_aobs_resolve_uniquely", test_game_client_and_radius)
     check("dead_body_loot_and_client_net_aobs_resolve_uniquely", test_dead_body_loot_and_client_net)

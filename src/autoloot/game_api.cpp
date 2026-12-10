@@ -688,7 +688,7 @@ bool seh_collect_equipped_item_keys(const ResolvedSymbols& syms, const void* sel
                         if (!ac) continue;
                         const auto* gc = *reinterpret_cast<const uint8_t* const*>(ac + 0x30);
                         if (!gc) continue;
-                        const uint32_t holder = *reinterpret_cast<const uint32_t*>(gc + 0x290);
+                        const uint32_t holder = *reinterpret_cast<const uint32_t*>(gc + 0x2B8);
                         uint32_t hp = 0;
                         const auto* hc = *reinterpret_cast<const uint8_t* const*>(ac + 0x1B8);
                         if (hc) {
@@ -1359,6 +1359,83 @@ bool seh_read_cond_node_vtable(const uint8_t* node, uintptr_t& out_vt) noexcept 
     }
 }
 
+bool seh_classify_cond_node_vtable(const ResolvedSymbols& syms, const uint8_t* node, uintptr_t vt_va,
+    ConditionNodeKind& out_kind, bool& out_per_instance) noexcept {
+    out_kind = ConditionNodeKind::Unknown;
+    out_per_instance = false;
+    __try {
+        if (!node || !is_in_module(vt_va, syms.module_base, syms.image_size) ||
+            !is_in_module(vt_va + 5u * sizeof(uintptr_t) - 1u, syms.module_base, syms.image_size)) {
+            return false;
+        }
+        const auto* vt = reinterpret_cast<const uintptr_t*>(vt_va);
+        const uintptr_t vt3 = vt[3];
+        const uintptr_t vt4 = vt[4];
+        if (!is_in_range(vt4, syms.code_base, syms.code_size) ||
+            vt4 + 3u > syms.code_base + syms.code_size) {
+            return false;
+        }
+        const auto* b4 = reinterpret_cast<const uint8_t*>(vt4);
+        // ContentsLogicFunction::getLogicKind() at vt[4]:
+        //   0=And (32 C0 C3), 1=Or (B0 01 C3), 2=Not (B0 02 C3),
+        //   3=ConditionData (B0 03 C3), 4=BranchConditionData (B0 04 C3).
+        if ((b4[0] == 0x32u && b4[1] == 0xC0u && b4[2] == 0xC3u) ||
+            (b4[0] == 0xB0u && b4[1] == 0x01u && b4[2] == 0xC3u)) {
+            out_kind = ConditionNodeKind::BinaryLogic;
+            return true;
+        }
+        if (b4[0] == 0xB0u && b4[1] == 0x02u && b4[2] == 0xC3u) {
+            out_kind = ConditionNodeKind::UnaryLogic;
+            return true;
+        }
+        if (b4[0] == 0xB0u && b4[1] == 0x04u && b4[2] == 0xC3u) {
+            // BranchConditionData::getBranchConditionType() at vt[15]: 6 = BranchConditionData_Item (B0 06 C3).
+            if (!is_in_module(vt_va + 16u * sizeof(uintptr_t) - 1u, syms.module_base, syms.image_size)) {
+                return false;
+            }
+            const uintptr_t vt15 = vt[15];
+            if (!is_in_range(vt15, syms.code_base, syms.code_size) ||
+                vt15 + 3u > syms.code_base + syms.code_size) {
+                return false;
+            }
+            const auto* b15 = reinterpret_cast<const uint8_t*>(vt15);
+            if (b15[0] == 0xB0u && b15[1] == 0x06u && b15[2] == 0xC3u) {
+                out_kind = ConditionNodeKind::BranchItem;
+                return true;
+            }
+            return false;
+        }
+        if (b4[0] == 0xB0u && b4[1] == 0x03u && b4[2] == 0xC3u) {
+            // ConditionData::getConditionType() at vt[3]: movzx eax, word ptr [rcx + 0x08]; ret (0F B7 41 08 C3).
+            out_per_instance = true;
+            if (!syms.g_condition_type_names || syms.condition_type_name_count == 0u ||
+                !is_in_range(vt3, syms.code_base, syms.code_size) ||
+                vt3 + 5u > syms.code_base + syms.code_size) {
+                return false;
+            }
+            const auto* b3 = reinterpret_cast<const uint8_t*>(vt3);
+            if (b3[0] != 0x0Fu || b3[1] != 0xB7u || b3[2] != 0x41u || b3[3] != 0x08u || b3[4] != 0xC3u) {
+                return false;
+            }
+            const uint16_t type_id = *reinterpret_cast<const uint16_t*>(node + 0x08);
+            if (type_id >= syms.condition_type_name_count) {
+                return false;
+            }
+            const char* type_name = syms.g_condition_type_names[type_id];
+            if (!is_in_module(reinterpret_cast<uintptr_t>(type_name), syms.module_base, syms.image_size)) {
+                return false;
+            }
+            out_kind = classify_condition_type_name(type_name);
+            return out_kind != ConditionNodeKind::Unknown;
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_kind = ConditionNodeKind::Unknown;
+        out_per_instance = false;
+        return false;
+    }
+}
+
 bool seh_read_msvc_rtti_name(const ResolvedSymbols& syms, uintptr_t vt_va, char* out_buf, size_t cap) noexcept {
     if (!out_buf || cap < 2) return false;
     out_buf[0] = '\0';
@@ -1507,10 +1584,10 @@ bool seh_capture_world_snapshot(const ResolvedSymbols& syms, RawWorldSnapshot& o
             return false;
         }
 
-        // Verified via eErrNoPlayerMoveLoadingState (0x5A5882): game_client + 0x60 -> +0x24C is in 1..24 during loading.
+        // Verified via eErrNoPlayerMoveLoadingState (v1.0.0.3999): game_client + 0x60 -> +0x254 is in 1..24 during loading.
         auto* loading_mgr = *reinterpret_cast<const uint8_t* const*>(game_client + 0x60);
         if (loading_mgr) {
-            const uint8_t load_state = loading_mgr[0x24C];
+            const uint8_t load_state = loading_mgr[0x254];
             if (static_cast<uint8_t>(load_state - 1u) <= 0x17u) {
                 return false;
             }
@@ -2103,13 +2180,13 @@ bool seh_inspect_gimmick_dynamic(const ResolvedSymbols& syms, void* gimmick_comp
             return false;
         }
         const auto* gc = reinterpret_cast<const uint8_t*>(gimmick_comp);
-        const uint8_t flags = gc[0x295];
-        const uint32_t holder_key = *reinterpret_cast<const uint32_t*>(gc + 0x290);
-        const uint32_t owner_key = *reinterpret_cast<const uint32_t*>(gc + 0x1E0);
+        const uint8_t flags = gc[0x2BD];
+        const uint32_t holder_key = *reinterpret_cast<const uint32_t*>(gc + 0x2B8);
+        const uint32_t owner_key = *reinterpret_cast<const uint32_t*>(gc + 0x208);
         const uint8_t own60 = gc[0x60];
         const uint8_t own61 = gc[0x61];
         const uint8_t eff_own = (own61 == kOwnershipInherit) ? own60 : own61;
-        const uint8_t steal_locked = gc[0x3D9];
+        const uint8_t steal_locked = gc[0x401];
 
         out.flags = flags;
         out.holder_actor_key = holder_key;
@@ -2483,14 +2560,14 @@ void seh_invoke_server_loot_on_actor(const ResolvedSymbols& syms, void* target_a
             void* gimmick_comp = *reinterpret_cast<void* const*>(comps + 0x30);
             if (gimmick_comp && syms.fn_server_gimmick_pickup) {
                 // Server-side defense in depth: refuse to call pickUpItem on any gimmick attached to a parent
-                // sub-core (ServerGimmickActorComponent + 0x2CC verified at 0x2EE0C25), held by self_player
-                // (CommonGimmickActorComponent + 0x290), or hierarchy-attached (ServerHierarchyActorComponent
+                // sub-core (ServerGimmickActorComponent + 0x310 verified in v1.0.0.3999 at 0x2EFF935), held by self_player
+                // (CommonGimmickActorComponent + 0x2B8), or hierarchy-attached (ServerHierarchyActorComponent
                 // at comps + 0x1B8, size 0x38 verified at 0x2EB6F83 and pool stride 0x38 at 0x2F7D3B9, so only
                 // +0x1C exists on the server side), while allowing free spawned world drops (Timber, Branches,
-                // mined Ore chunks) whose +0x290 points to a despawned or Gimmick parent with +0x2CC==0 and +0x1C==0.
+                // mined Ore chunks) whose +0x2B8 points to a despawned or Gimmick parent with +0x310==0 and +0x1C==0.
                 const auto* sgc = reinterpret_cast<const uint8_t*>(gimmick_comp);
-                const uint32_t server_parent_290 = *reinterpret_cast<const uint32_t*>(sgc + 0x290);
-                const uint32_t server_attach_2cc = *reinterpret_cast<const uint32_t*>(sgc + 0x2CC);
+                const uint32_t server_parent_290 = *reinterpret_cast<const uint32_t*>(sgc + 0x2B8);
+                const uint32_t server_attach_2cc = *reinterpret_cast<const uint32_t*>(sgc + 0x310);
                 const uint32_t self_key = self_player
                     ? *reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(self_player) + 0x60)
                     : 0u;
@@ -4007,8 +4084,8 @@ bool GameBridge::initialize(uintptr_t module_base) {
         Logger::instance().error("AOB failed: g_game_client (findManualTarget).");
     }
 
-    // 2. sendLootingDropFromDeadBodyReq (opcode 0x0BB6) & g_client_net
-    const auto pat_dead_loot = parse_aob("B9 B6 0B 00 00 66 89 4D 90 88 45 92");
+    // 2. sendLootingDropFromDeadBodyReq (opcode 0x0B8C in v1.0.0.3999) & g_client_net
+    const auto pat_dead_loot = parse_aob("B9 8C 0B 00 00 66 89 4D 90 88 45 92");
     if (find_aob_unique_readable(code.data, code.size, pat_dead_loot, off)) {
         const uint8_t prologue[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x89, 0x54, 0x24, 0x10};
         const uintptr_t fn_va = find_prologue_backwards(code, off, 0x200, prologue, sizeof(prologue));
@@ -4265,7 +4342,7 @@ bool GameBridge::initialize(uintptr_t module_base) {
 
     // 10. ItemStaticInfoManager + lookupItemStaticInfo (+0x3A item rarity grade 0..5)
     const auto pat_item_static = parse_aob(
-        "0F B7 51 08 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 48 85 C0 48 0F 45 D0 39 5A 78");
+        "0F B7 51 08 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 15 ?? ?? ?? ?? 48 85 C0 48 0F 45 D0 39 5A 7C");
     if (find_aob_unique_readable(code.data, code.size, pat_item_static, off)) {
         const uint8_t* p = code.data + off;
         const uintptr_t va = code.base_va + off;
@@ -4345,7 +4422,7 @@ bool GameBridge::initialize(uintptr_t module_base) {
         syms_.fn_get_item_sell_currency = code.base_va + off;
     }
 
-    const auto pat_inv_comp = parse_aob("49 8B CF E8 ?? ?? ?? ?? 48 89 45 B8 48 85 C0 0F 85 DB 00 00 00 8B 05");
+    const auto pat_inv_comp = parse_aob("49 8B CF E8 ?? ?? ?? ?? 48 89 45 B8 48 85 C0 0F 85 ?? 00 00 00 8B 05");
     if (find_aob_unique_readable(code.data, code.size, pat_inv_comp, off)) {
         uintptr_t fn_inv = 0;
         if (off + 8 <= code.size &&
@@ -4663,6 +4740,30 @@ bool GameBridge::initialize(uintptr_t module_base) {
     }
     if (!syms_.g_l10n_mgr) {
         Logger::instance().warn("g_l10n_mgr AOB did not resolve; Gifts guide will fall back to internal item/NPC names.");
+    }
+
+    // 23. ConditionData enum name table (g_condition_type_names, e.g. 0x5F14010) for RTTI-free ConditionInfo walking.
+    const auto pat_cond_type_names = parse_aob(
+        "66 3B C8 73 0F 0F B7 C1 48 8D 0D ?? ?? ?? ?? 48 8B 04 C1 C3 48 8D 05 ?? ?? ?? ?? C3");
+    if (find_aob_unique_readable(code.data, code.size, pat_cond_type_names, off)) {
+        static constexpr uint8_t op_lea_rcx[3] = {0x48, 0x8D, 0x0D};
+        uintptr_t tbl_va = 0;
+        uint32_t tbl_cnt = 0;
+        if (off >= 5 && code.data[off - 5] == 0xB8u) {
+            std::memcpy(&tbl_cnt, code.data + off - 4, sizeof(tbl_cnt));
+        }
+        if (off + 15 <= code.size && tbl_cnt >= 64u && tbl_cnt <= 4096u &&
+            seh_resolve_rip_checked(code.data + off + 8, code.base_va + off + 8, op_lea_rcx, sizeof(op_lea_rcx), 3, 7, tbl_va) &&
+            is_in_module(tbl_va, module_base, syms_.image_size) &&
+            is_in_module(tbl_va + static_cast<uintptr_t>(tbl_cnt) * sizeof(const char*) - 1u, module_base, syms_.image_size)) {
+            syms_.g_condition_type_names = reinterpret_cast<const char* const*>(tbl_va);
+            syms_.condition_type_name_count = tbl_cnt;
+            Logger::instance().info("Resolved g_condition_type_names RVA=0x%llX count=%u",
+                static_cast<unsigned long long>(tbl_va - module_base), tbl_cnt);
+        }
+    }
+    if (!syms_.g_condition_type_names) {
+        Logger::instance().warn("g_condition_type_names AOB did not resolve; Auto-Sell will fail closed while ProtectActiveQuestItems=1.");
     }
 
     g_server_syms = syms_;
@@ -5352,11 +5453,14 @@ bool GameBridge::collect_condition_item_keys(const uint8_t* cond_arr, uint32_t c
         if (vit != cond_vtable_kind_cache_.end()) {
             kind = vit->second;
         } else {
-            char rtti_name[128] = {};
-            if (seh_read_msvc_rtti_name(syms_, vt_va, rtti_name, sizeof(rtti_name))) {
-                kind = classify_condition_rtti_name(rtti_name);
+            bool is_per_instance = false;
+            if (!seh_classify_cond_node_vtable(syms_, node, vt_va, kind, is_per_instance)) {
+                char rtti_name[128] = {};
+                if (seh_read_msvc_rtti_name(syms_, vt_va, rtti_name, sizeof(rtti_name))) {
+                    kind = classify_condition_rtti_name(rtti_name);
+                }
             }
-            if (cond_vtable_kind_cache_.size() < 4096u) {
+            if (!is_per_instance && cond_vtable_kind_cache_.size() < 4096u) {
                 cond_vtable_kind_cache_.emplace(vt_va, kind);
             }
         }

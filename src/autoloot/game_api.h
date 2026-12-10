@@ -40,6 +40,8 @@ struct ResolvedSymbols {
     void** g_default_store_static_info = nullptr;
     void** g_mission_static_info_mgr = nullptr;
     void** g_condition_static_info_mgr = nullptr;
+    const char* const* g_condition_type_names = nullptr;
+    uint32_t condition_type_name_count = 0;
     void** g_dropset_static_info_mgr = nullptr;
     void** g_multichange_static_info_mgr = nullptr;
     void** g_item_group_info_mgr = nullptr;
@@ -161,6 +163,8 @@ struct ResolvedSymbols {
         return can_scan_world() &&
                g_mission_static_info_mgr != nullptr &&
                g_condition_static_info_mgr != nullptr &&
+               g_condition_type_names != nullptr &&
+               condition_type_name_count > 0u &&
                g_dropset_static_info_mgr != nullptr &&
                g_multichange_static_info_mgr != nullptr &&
                g_item_group_info_mgr != nullptr &&

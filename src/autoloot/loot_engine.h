@@ -388,10 +388,10 @@ enum class ConditionNodeKind : uint8_t {
     CampDonatedItem = 7,
 };
 
-constexpr uint16_t kCondTypeGameEventParam = 0x011Fu;
+constexpr uint16_t kCondTypeGameEventParam = 0x0120u;
 constexpr uint16_t kCondTypeCheckHaveItem = 0x0027u;
 constexpr uint16_t kCondTypeCheckEquipItem = 0x000Bu;
-constexpr uint16_t kCondTypeCampDonatedItem = 0x0171u;
+constexpr uint16_t kCondTypeCampDonatedItem = 0x0172u;
 constexpr uint16_t kGepParamItemKey = 0x0600u;
 constexpr uint16_t kGepParamResultItemKey = 0x064Du;
 constexpr uint8_t kMissionEventCraftResult = 0x06u;
@@ -400,6 +400,7 @@ constexpr uint8_t kMultiChangeKindCraft = 1u;
 constexpr uint8_t kMultiChangeKindRefine = 3u;
 
 ConditionNodeKind classify_condition_rtti_name(const char* rtti_name) noexcept;
+ConditionNodeKind classify_condition_type_name(const char* type_name) noexcept;
 bool extract_condition_leaf_item_idx(
     ConditionNodeKind kind,
     uint16_t type_id,

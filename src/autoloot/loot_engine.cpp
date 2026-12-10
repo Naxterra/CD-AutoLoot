@@ -678,6 +678,25 @@ ConditionNodeKind classify_condition_rtti_name(const char* rtti_name) noexcept {
     return ConditionNodeKind::Unknown;
 }
 
+ConditionNodeKind classify_condition_type_name(const char* type_name) noexcept {
+    if (!type_name || type_name[0] == '\0') {
+        return ConditionNodeKind::Unknown;
+    }
+    if (std::strcmp(type_name, "GameEventParam") == 0) {
+        return ConditionNodeKind::GameEventParam;
+    }
+    if (std::strcmp(type_name, "CheckHaveItem") == 0) {
+        return ConditionNodeKind::CheckHaveItem;
+    }
+    if (std::strcmp(type_name, "CheckEquipItem") == 0) {
+        return ConditionNodeKind::CheckEquipItem;
+    }
+    if (std::strcmp(type_name, "GetCampDonatedItemCount") == 0) {
+        return ConditionNodeKind::CampDonatedItem;
+    }
+    return ConditionNodeKind::Unknown;
+}
+
 bool extract_condition_leaf_item_idx(
     ConditionNodeKind kind,
     uint16_t type_id,

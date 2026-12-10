@@ -1374,6 +1374,12 @@ bool quest_condition_and_dropset_item_extraction_protects_bekker_shield_and_moun
     CHECK(nax::classify_condition_rtti_name(".?AVConditionData_CheckEquipItemGroup@pa@@") == nax::ConditionNodeKind::Unknown);
     CHECK(nax::classify_condition_rtti_name(".?AVConditionData_CheckHaveItemGroupPrice@pa@@") == nax::ConditionNodeKind::Unknown);
     CHECK(nax::classify_condition_rtti_name(nullptr) == nax::ConditionNodeKind::Unknown);
+    CHECK(nax::classify_condition_type_name("GameEventParam") == nax::ConditionNodeKind::GameEventParam);
+    CHECK(nax::classify_condition_type_name("CheckHaveItem") == nax::ConditionNodeKind::CheckHaveItem);
+    CHECK(nax::classify_condition_type_name("CheckEquipItem") == nax::ConditionNodeKind::CheckEquipItem);
+    CHECK(nax::classify_condition_type_name("GetCampDonatedItemCount") == nax::ConditionNodeKind::CampDonatedItem);
+    CHECK(nax::classify_condition_type_name("CheckHaveItemGroup") == nax::ConditionNodeKind::Unknown);
+    CHECK(nax::classify_condition_type_name(nullptr) == nax::ConditionNodeKind::Unknown);
 
     const std::unordered_map<uint32_t, uint16_t> item_key_to_idx = {
         {1163043u, static_cast<uint16_t>(6642u)}, // Old_Wood_OneHandShield (Bekker Shield)
