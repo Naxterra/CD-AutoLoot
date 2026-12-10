@@ -373,6 +373,7 @@ private:
     uint32_t cached_item_static_count_ = 0;
     std::unordered_map<uint32_t, uint16_t> item_key_to_idx_;
     std::unordered_map<uintptr_t, ConditionNodeKind> cond_vtable_kind_cache_;
+    std::unordered_map<uint16_t, std::vector<uint16_t>> cond_item_keys_cache_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> craft_mats_by_result_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> refine_mats_by_target_;
     std::vector<ProximityQuestAnchor> proximity_quest_anchors_;

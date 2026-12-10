@@ -1401,9 +1401,8 @@ bool seh_classify_cond_node_vtable(const ResolvedSymbols& syms, const uint8_t* n
             const auto* b15 = reinterpret_cast<const uint8_t*>(vt15);
             if (b15[0] == 0xB0u && b15[1] == 0x06u && b15[2] == 0xC3u) {
                 out_kind = ConditionNodeKind::BranchItem;
-                return true;
             }
-            return false;
+            return true;
         }
         if (b4[0] == 0xB0u && b4[1] == 0x03u && b4[2] == 0xC3u) {
             // ConditionData::getConditionType() at vt[3]: movzx eax, word ptr [rcx + 0x08]; ret (0F B7 41 08 C3).
@@ -1426,7 +1425,7 @@ bool seh_classify_cond_node_vtable(const ResolvedSymbols& syms, const uint8_t* n
                 return false;
             }
             out_kind = classify_condition_type_name(type_name);
-            return out_kind != ConditionNodeKind::Unknown;
+            return true;
         }
         return false;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -5472,13 +5471,24 @@ bool GameBridge::build_mission_index_cache_once() {
 
 bool GameBridge::collect_condition_item_keys(const uint8_t* cond_arr, uint32_t cond_count, uint16_t cond_idx,
     uint32_t item_count, std::unordered_set<uint16_t>& out_keys) {
+    const auto cit = cond_item_keys_cache_.find(cond_idx);
+    if (cit != cond_item_keys_cache_.end()) {
+        for (uint16_t k : cit->second) {
+            out_keys.insert(k);
+        }
+        return true;
+    }
     const uint8_t* root = nullptr;
     if (!seh_read_condition_root(cond_arr, cond_count, cond_idx, root)) {
         return false;
     }
     if (!root) {
+        if (cond_item_keys_cache_.size() < 16384u) {
+            cond_item_keys_cache_.emplace(cond_idx, std::vector<uint16_t>{});
+        }
         return true;
     }
+    std::vector<uint16_t> extracted;
     const uint8_t* stack[64] = {};
     uint32_t sp = 0;
     stack[sp++] = root;
@@ -5496,7 +5506,8 @@ bool GameBridge::collect_condition_item_keys(const uint8_t* cond_arr, uint32_t c
             kind = vit->second;
         } else {
             bool is_per_instance = false;
-            if (!seh_classify_cond_node_vtable(syms_, node, vt_va, kind, is_per_instance)) {
+            if (!seh_classify_cond_node_vtable(syms_, node, vt_va, kind, is_per_instance) &&
+                !syms_.g_condition_type_names) {
                 char rtti_name[128] = {};
                 if (seh_read_msvc_rtti_name(syms_, vt_va, rtti_name, sizeof(rtti_name))) {
                     kind = classify_condition_rtti_name(rtti_name);
@@ -5525,8 +5536,12 @@ bool GameBridge::collect_condition_item_keys(const uint8_t* cond_arr, uint32_t c
         uint16_t resolved_idx = 0xFFFFu;
         if (extract_condition_leaf_item_idx(kind, fields.type_id, fields.gep_param_kind, fields.gep_item_key,
                 fields.raw_item_idx, item_count, item_key_to_idx_, resolved_idx)) {
+            extracted.push_back(resolved_idx);
             out_keys.insert(resolved_idx);
         }
+    }
+    if (cond_item_keys_cache_.size() < 16384u) {
+        cond_item_keys_cache_.emplace(cond_idx, std::move(extracted));
     }
     return true;
 }
