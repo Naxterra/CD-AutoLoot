@@ -149,6 +149,11 @@ def run_all(exe_path: str) -> int:
         assert_writable(rip_rel(code, cva, off, 3, 7), "g_game_client")
         roff = find_unique(code[off : off + 80], cva + off, "C5 FA 10 05 ?? ?? ?? ??")
         assert_writable(rip_rel(code, cva, off + roff, 4, 8), "g_default_radius")
+        # Verify ClientField prox_list offsets (+0x2F8 entries, +0x300 count, +0x308 ready) right inside findManualTarget.
+        win = code[off : off + 0x90]
+        assert b"\x80\xB8\x08\x03\x00\x00\x00" in win, "prox_list ready (+0x308) shifted"
+        assert b"\x48\x8B\x98\xF8\x02\x00\x00" in win, "prox_list entries (+0x2F8) shifted"
+        assert b"\x8B\x80\x00\x03\x00\x00" in win, "prox_list count (+0x300) shifted"
 
     def test_dead_body_loot_and_client_net():
         off = find_unique(code, cva, "B9 8C 0B 00 00 66 89 4D 90 88 45 92")

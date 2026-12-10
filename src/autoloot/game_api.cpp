@@ -1635,12 +1635,12 @@ bool seh_capture_world_snapshot(const ResolvedSymbols& syms, RawWorldSnapshot& o
             return false;
         }
         auto* prox_list = *reinterpret_cast<const uint8_t* const*>(prox_holder);
-        if (!prox_list || prox_list[0x2F8] == 0) {
+        if (!prox_list || prox_list[0x308] == 0) {
             return false;
         }
 
-        const auto* entries = *reinterpret_cast<const uint8_t* const*>(prox_list + 0x2E8);
-        const uint32_t count = *reinterpret_cast<const uint32_t*>(prox_list + 0x2F0);
+        const auto* entries = *reinterpret_cast<const uint8_t* const*>(prox_list + 0x2F8);
+        const uint32_t count = *reinterpret_cast<const uint32_t*>(prox_list + 0x300);
         if (!entries || count == 0 || count > 16384) {
             return false;
         }
