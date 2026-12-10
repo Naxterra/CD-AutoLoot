@@ -2959,6 +2959,20 @@ bool auto_read_documents_filters_batches_retries_and_round_trips(const char* cur
     nax::mark_duplicate_tools_sellable(shovels);
     CHECK(!nax::should_auto_sell_item(shovels[0], sell_cfg)); // keeper copy protected
     CHECK(nax::should_auto_sell_item(shovels[1], sell_cfg));  // duplicate copy sellable
+
+    // 7. Stackable romance gifts (e.g. Feather 1354) stay protected up to 100 and sell overflow above 100.
+    nax::SellCandidate feather{};
+    feather.slot_no = 23;
+    feather.item_key = 1354;
+    feather.count = 100;
+    feather.item_type = nax::kItemTypeMaterial;
+    feather.category_idx = nax::kItemCategoryOresAndWood;
+    feather.static_info_resolved = true;
+    feather.has_sell_currency = true;
+    feather.is_romance_gift = true;
+    CHECK(!nax::should_auto_sell_item(feather, sell_cfg)); // <= 100: protected
+    feather.count = 567;
+    CHECK(nax::should_auto_sell_item(feather, sell_cfg));  // > 100: overflow (467) sellable
     return true;
 }
 

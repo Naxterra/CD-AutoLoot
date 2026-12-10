@@ -3108,13 +3108,15 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         }
         const bool is_dup_tool_allowed = protect_tools && item_static &&
             is_deduplicable_tool_item(item_static[0x38], live_key) && has_other_tool_copy;
+        const bool romance_gift_protected = protect_romance_gifts && is_server_romance_gift_item(live_key) && !is_dup_tool_allowed;
+        const int64_t sell_count = romance_gift_protected ? (live_count - kRomanceGiftReserveCount) : live_count;
         if (!item_static || item_static[0x22] != 0 ||
             *reinterpret_cast<const uint32_t*>(item_static + 0x1A0) == 0 ||
             (is_key_items_bag && (!sell_learned_papers ||
                 !is_readable_knowledge_item_type(item_static[0x38], live_category_idx) ||
                 !live_has_kn_link || !live_kn_learned)) ||
             (!want_camp_donate && protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
-            (protect_romance_gifts && is_server_romance_gift_item(live_key) && !is_dup_tool_allowed) ||
+            sell_count <= 0 ||
             live_is_loot_bag ||
             !is_server_sell_category_allowed(item_static[0x38], live_category_idx, live_has_kn_link, sell_learned_papers, live_kn_learned) ||
             !is_server_tool_sell_allowed(item_static[0x38], live_key, protect_tools, has_other_tool_copy)) {
@@ -3179,7 +3181,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
             auto fn_apply = reinterpret_cast<FnApplySellRate>(syms.fn_apply_sell_rate);
             unit_price = fn_apply(base_unit_price, rate);
         }
-        if (unit_price <= 0 || live_count > (std::numeric_limits<int64_t>::max() / unit_price)) {
+        if (unit_price <= 0 || sell_count > (std::numeric_limits<int64_t>::max() / unit_price)) {
             out.fail_code = 0xE000010Fu;
             return false;
         }
@@ -3189,9 +3191,9 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         out.currency_key = currency_key;
         out.store_key = store_key;
         out.region_key = region_key;
-        out.count = live_count;
+        out.count = sell_count;
         out.rep_rate = rate;
-        out.total_payout = unit_price * live_count;
+        out.total_payout = unit_price * sell_count;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         out = PreparedSellPricing{};

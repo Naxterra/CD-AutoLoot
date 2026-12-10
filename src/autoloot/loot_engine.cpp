@@ -599,7 +599,8 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
         return false;
     }
     if (cfg.protect_romance_gift_items && item.is_romance_gift &&
-        !(cfg.protect_tools_and_utility && item.is_duplicate_tool_copy)) {
+        !(cfg.protect_tools_and_utility && item.is_duplicate_tool_copy) &&
+        item.count <= kRomanceGiftReserveCount) {
         return false;
     }
     // Key Items bag (bag_type == 4) may ONLY sell verified-learned readable books/papers/recipes when SellLearnedPapers=1.

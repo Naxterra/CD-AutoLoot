@@ -248,6 +248,9 @@ constexpr uint8_t kServerSellFlagProtectRomanceGifts = 0x20u;
 constexpr uint8_t kServerSellFlagKeyItemsBag = 0x40u;
 constexpr uint16_t kSellBagTypeMainInventory = 1u;
 constexpr uint16_t kSellBagTypeKeyItems = 4u;
+// Maximum reserve stack kept for stackable direct romance gifts when ProtectRomanceGiftItems=1;
+// any overflow above 100 (1 visual UI stack) is sold or donated so items like Feather never bloat multiple slots.
+constexpr int64_t kRomanceGiftReserveCount = 100;
 constexpr uint8_t kServerUseBoxFlagOpenAll = 0x01u;
 constexpr uint8_t kServerUseBoxFlagIsBird = 0x02u;
 constexpr uint8_t kServerUseBoxFlagIsLootBag = 0x04u;
