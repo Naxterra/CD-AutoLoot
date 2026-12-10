@@ -1537,8 +1537,8 @@ bool seh_read_quest_mission_table(const void* self_player_actor,
         if (!quest_comp) return false;
         const auto* cqm = *reinterpret_cast<const uint8_t* const*>(quest_comp + 0x18);
         if (!cqm) return false;
-        const uint32_t cnt = *reinterpret_cast<const uint32_t*>(cqm + 0x6C);
-        const auto* entries = *reinterpret_cast<const uint8_t* const* const*>(cqm + 0x80);
+        const uint32_t cnt = *reinterpret_cast<const uint32_t*>(cqm + 0x64);
+        const auto* entries = *reinterpret_cast<const uint8_t* const* const*>(cqm + 0x78);
         if (cnt > 16384u || (cnt > 0 && !entries)) return false;
         out_entries = entries;
         out_count = cnt;
