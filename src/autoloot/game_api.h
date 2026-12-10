@@ -395,6 +395,12 @@ private:
     uint64_t last_idle_sell_fingerprint_ = 0;
     uint64_t last_idle_sell_eval_ms_ = 0;
     bool has_idle_sell_fingerprint_ = false;
+    bool cached_quest_keys_valid_ = false;
+    uint64_t cached_quest_table_hash_ = 0;
+    float cached_quest_px_ = 0.0f;
+    float cached_quest_py_ = 0.0f;
+    float cached_quest_pz_ = 0.0f;
+    std::unordered_set<uint16_t> cached_active_quest_item_keys_;
     std::unordered_set<uint16_t> romance_gift_item_keys_;
     std::unordered_map<uint16_t, RomanceNpcEntry> romance_npc_gifts_;
     std::unordered_map<uint16_t, std::vector<uint16_t>> romance_gift_group_members_;

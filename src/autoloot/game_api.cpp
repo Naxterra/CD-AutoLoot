@@ -1568,6 +1568,28 @@ bool seh_read_quest_mission_state(const uint8_t* const* entries, uint32_t idx,
     }
 }
 
+bool seh_hash_quest_mission_table(const uint8_t* const* entries, uint32_t entry_cnt,
+    uint64_t& out_hash) noexcept {
+    out_hash = 0;
+    __try {
+        uint64_t h = 14695981039346656037ull;
+        h = (h ^ entry_cnt) * 1099511628211ull;
+        for (uint32_t i = 0; i < entry_cnt; ++i) {
+            const uint8_t* ep = entries[i];
+            if (!ep) continue;
+            const uint32_t mk = *reinterpret_cast<const uint32_t*>(ep + 0x30);
+            if (mk == 0) continue;
+            const uint16_t st = *reinterpret_cast<const uint16_t*>(ep + 0x34);
+            h = (h ^ (static_cast<uint64_t>(mk) | (static_cast<uint64_t>(st) << 32))) * 1099511628211ull;
+        }
+        out_hash = h;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_hash = 0;
+        return false;
+    }
+}
+
 bool seh_capture_world_snapshot(const ResolvedSymbols& syms, RawWorldSnapshot& out) noexcept {
     out = RawWorldSnapshot{};
     __try {
@@ -5527,7 +5549,20 @@ bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor,
     const uint8_t* const* entries = nullptr;
     uint32_t entry_cnt = 0;
     if (!seh_read_quest_mission_table(self_player_actor, entries, entry_cnt)) {
+        cached_quest_keys_valid_ = false;
         return false;
+    }
+
+    uint64_t quest_table_hash = 0;
+    const bool have_quest_hash = seh_hash_quest_mission_table(entries, entry_cnt, quest_table_hash);
+    if (have_quest_hash && cached_quest_keys_valid_ && quest_table_hash == cached_quest_table_hash_) {
+        const float dx = player_x - cached_quest_px_;
+        const float dy = player_y - cached_quest_py_;
+        const float dz = player_z - cached_quest_pz_;
+        if ((dx * dx + dy * dy + dz * dz) < (15.0f * 15.0f)) {
+            out_keys = cached_active_quest_item_keys_;
+            return true;
+        }
     }
 
     auto collect_mission_reqs_and_conds = [&](uint16_t mission_idx, bool expand_recipe_ingredients) -> bool {
@@ -5720,6 +5755,14 @@ bool GameBridge::collect_active_quest_item_keys(const void* self_player_actor,
             Logger::instance().info("Auto-Sell active quest item guard protecting %zu item key(s) (nearbyUntaken=%zu): [%s]",
                 sorted_keys.size(), nearby_untaken_quests, list.c_str());
         }
+    }
+    if (have_quest_hash) {
+        cached_active_quest_item_keys_ = out_keys;
+        cached_quest_table_hash_ = quest_table_hash;
+        cached_quest_px_ = player_x;
+        cached_quest_py_ = player_y;
+        cached_quest_pz_ = player_z;
+        cached_quest_keys_valid_ = true;
     }
     return true;
 }
