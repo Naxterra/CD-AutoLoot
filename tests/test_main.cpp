@@ -2819,6 +2819,102 @@ bool love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly(const cha
     return true;
 }
 
+bool auto_read_documents_filters_batches_retries_and_round_trips(const char* current_test_name) {
+    // 1. Default config has AutoReadDocuments=0 and round-trips cleanly.
+    nax::AutoLootConfig def{};
+    CHECK(!def.auto_read_documents);
+    const std::string def_ini = nax::build_default_config_ini(def);
+    CHECK(def_ini.find("AutoReadDocuments=0") != std::string::npos);
+    CHECK(!nax::parse_config_text(def_ini).auto_read_documents);
+
+    nax::AutoLootConfig on{};
+    on.auto_read_documents = true;
+    on.sell_learned_papers = true;
+    const auto rt = nax::parse_config_text(nax::build_default_config_ini(on));
+    CHECK(rt.auto_read_documents);
+    CHECK(rt.sell_learned_papers);
+
+    // 2. Non-readable items, empty knowledge lists, and disabled config are rejected.
+    nax::ReadDocCandidate book{};
+    book.slot_no = 5;
+    book.item_key = 500;
+    book.count = 1;
+    book.item_type = nax::kItemTypeBook;
+    book.category_idx = nax::kItemCategoryDocument;
+    book.unlearned_knowledge_idxs = {101u, 102u};
+    CHECK(!nax::should_auto_read_document(book, def));
+    CHECK(nax::should_auto_read_document(book, on));
+
+    nax::ReadDocCandidate sword = book;
+    sword.item_type = 0x10u; // Weapon
+    sword.category_idx = 10u;
+    CHECK(!nax::should_auto_read_document(sword, on));
+
+    nax::ReadDocCandidate empty_poster = book;
+    empty_poster.item_type = nax::kItemTypeQuestPaper;
+    empty_poster.unlearned_knowledge_idxs.clear();
+    CHECK(!nax::should_auto_read_document(empty_poster, on));
+
+    nax::ReadDocCandidate recipe = book;
+    recipe.slot_no = 6;
+    recipe.item_key = 501;
+    recipe.item_type = nax::kItemTypeRecipe;
+    recipe.unlearned_knowledge_idxs = {102u, 103u}; // 102 overlaps with book -> must deduplicate
+
+    // 3. Scheduler batches unique unlearned knowledge indices, respects retry cadence,
+    // steps through verified eKnowledgeFromType fallbacks, confirms learned entries, and stops after exhaustion.
+    nax::ReadDocScheduler sched;
+    const std::vector<nax::ReadDocCandidate> docs{book, sword, empty_poster, recipe};
+
+    auto b0 = sched.select_batches(docs, on, 10000ULL, 8u, 1500u);
+    CHECK(b0.size() == 1u);
+    CHECK(b0[0].from_type == nax::kKnowledgeLearnFromTypes[0]);
+    CHECK(b0[0].knowledge_idxs.size() == 3u);
+    CHECK(b0[0].knowledge_idxs[0] == 101u);
+    CHECK(b0[0].knowledge_idxs[1] == 102u);
+    CHECK(b0[0].knowledge_idxs[2] == 103u);
+    sched.record_dispatched(b0[0], 10000ULL);
+
+    // Within min_retry_ms (1500ms): nothing re-dispatched.
+    CHECK(sched.select_batches(docs, on, 11000ULL, 8u, 1500u).empty());
+
+    // Unread item leaving inventory while still level 0 must NOT be counted as confirmed learned.
+    const uint32_t false_confirmed = sched.reconcile_confirmed_if([](uint16_t) { return false; });
+    CHECK(false_confirmed == 0u);
+
+    // Simulate 101 and 102 verified learned (level >= 1) on server; 103 still unlearned.
+    const uint32_t confirmed = sched.reconcile_confirmed_if([](uint16_t kn) { return kn == 101u || kn == 102u; });
+    CHECK(confirmed == 2u);
+
+    // After min_retry_ms, only 103 is retried using the next verified from_type.
+    nax::ReadDocCandidate remaining = recipe;
+    remaining.unlearned_knowledge_idxs = {103u};
+    uint64_t t = 12000ULL;
+    for (size_t step = 1; step < nax::kKnowledgeLearnFromTypeCount; ++step) {
+        auto bn = sched.select_batches({remaining}, on, t, 8u, 1500u);
+        CHECK(bn.size() == 1u);
+        CHECK(bn[0].from_type == nax::kKnowledgeLearnFromTypes[step]);
+        CHECK(bn[0].knowledge_idxs.size() == 1u && bn[0].knowledge_idxs[0] == 103u);
+        sched.record_dispatched(bn[0], t);
+        t += 2000ULL;
+    }
+
+    // After all fallback from_types are exhausted, 103 is never spammed again until clear().
+    CHECK(sched.select_batches({remaining}, on, t + 10000ULL, 8u, 1500u).empty());
+    sched.clear();
+    auto after_clear = sched.select_batches({remaining}, on, t + 10000ULL, 8u, 1500u);
+    CHECK(after_clear.size() == 1u && after_clear[0].from_type == nax::kKnowledgeLearnFromTypes[0]);
+
+    // 4. Localization template includes SellAutoReadDocuments.
+    const auto en = nax::make_builtin_english_pack();
+    const auto de = nax::make_builtin_german_pack();
+    CHECK(!en.strings.sell_auto_read_documents.empty());
+    CHECK(!de.strings.sell_auto_read_documents.empty());
+    const std::string tmpl = nax::build_language_template_ini();
+    CHECK(tmpl.find("SellAutoReadDocuments=") != std::string::npos);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2898,6 +2994,7 @@ int main(int argc, char** argv) {
     run_test("housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate", housing_items_classify_independently_default_keep_all_and_support_sell_or_camp_donate);
     run_test("romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips", romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips);
     run_test("love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly", love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly);
+    run_test("auto_read_documents_filters_batches_retries_and_round_trips", auto_read_documents_filters_batches_retries_and_round_trips);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

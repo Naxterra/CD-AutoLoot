@@ -4787,13 +4787,28 @@ bool GameBridge::initialize(uintptr_t module_base) {
         Logger::instance().warn("g_condition_type_names AOB did not resolve; Auto-Sell will fail closed while ProtectActiveQuestItems=1.");
     }
 
+    // 24. ClientKnowledgeActorComponent::requestLearnKnowledgeList (0x00B75D80) for Auto-Read Documents.
+    const auto pat_req_learn_kn = parse_aob(
+        "44 88 4C 24 20 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 68 49 8B D8 48 8B F2 4C 8B E9 4C 8B 71 08");
+    if (find_aob_unique_readable(code.data, code.size, pat_req_learn_kn, off)) {
+        const uintptr_t fn_va = code.base_va + off;
+        if (valid_fn(fn_va)) {
+            syms_.fn_client_request_learn_knowledge = fn_va;
+            Logger::instance().info("Resolved ClientKnowledgeActorComponent::requestLearnKnowledgeList RVA=0x%llX",
+                static_cast<unsigned long long>(fn_va - module_base));
+        }
+    }
+    if (syms_.fn_client_request_learn_knowledge == 0) {
+        Logger::instance().warn("ClientKnowledgeActorComponent::requestLearnKnowledgeList AOB did not resolve; Auto-Read Books & Papers will remain disabled.");
+    }
+
     g_server_syms = syms_;
     g_general_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_camp_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_server_shutdown.store(false, std::memory_order_release);
     g_server_syms_ready.store(true, std::memory_order_release);
 
-    Logger::instance().info("Capabilities: scan=%d deadBodies=%d(direct=%d,lootCheck=%d) gimmicks=%d critters=%d rarity=%d stealCheck=%d autoSell=%d questGuard=%d useBox=%d",
+    Logger::instance().info("Capabilities: scan=%d deadBodies=%d(direct=%d,lootCheck=%d) gimmicks=%d critters=%d rarity=%d stealCheck=%d autoSell=%d questGuard=%d useBox=%d readDocs=%d",
         syms_.can_scan_world() ? 1 : 0,
         syms_.can_loot_dead_bodies() ? 1 : 0,
         syms_.can_loot_dead_bodies_direct() ? 1 : 0,
@@ -4804,7 +4819,8 @@ bool GameBridge::initialize(uintptr_t module_base) {
         syms_.can_verify_steal() ? 1 : 0,
         syms_.can_auto_sell() ? 1 : 0,
         syms_.can_protect_quest_items() ? 1 : 0,
-        syms_.can_use_random_box() ? 1 : 0);
+        syms_.can_use_random_box() ? 1 : 0,
+        syms_.can_auto_read_documents() ? 1 : 0);
     return syms_.can_scan_world() && (syms_.can_loot_dead_bodies() || syms_.can_loot_gimmicks() || syms_.can_loot_critters());
 }
 
@@ -5868,14 +5884,12 @@ bool GameBridge::update_world_readiness(uint64_t now_ms, bool& out_world_ready, 
     out_world_ready = false;
     out_inv = InventoryCapacity{};
     if (!has_valid_engine_tls()) {
-        world_ready_since_ms_ = 0;
-        in_flight_dispatches_ = 0;
+        mark_world_not_ready();
         return false;
     }
     RawWorldSnapshot world{};
     if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
-        world_ready_since_ms_ = 0;
-        in_flight_dispatches_ = 0;
+        mark_world_not_ready();
         return false;
     }
     if (world_ready_since_ms_ == 0 || now_ms < world_ready_since_ms_) {
@@ -5900,8 +5914,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
 
     RawWorldSnapshot world{};
     if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
-        world_ready_since_ms_ = 0;
-        in_flight_dispatches_ = 0;
+        mark_world_not_ready();
         return summary;
     }
     if (world_ready_since_ms_ == 0 || now_ms < world_ready_since_ms_) {
@@ -6149,8 +6162,7 @@ UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseB
 
     RawWorldSnapshot world{};
     if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
-        world_ready_since_ms_ = 0;
-        in_flight_dispatches_ = 0;
+        mark_world_not_ready();
         return summary;
     }
     if (world_ready_since_ms_ == 0 || now_ms < world_ready_since_ms_) {
@@ -6237,6 +6249,264 @@ UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseB
                 ++summary.dispatched_birds;
             } else if (act.kind == UseBoxKind::LootBag) {
                 ++summary.dispatched_bags;
+            }
+        }
+    }
+
+    return summary;
+}
+
+namespace {
+
+struct KnowledgeLearnReqEntry {
+    uint32_t source_actor_or_zero = 0;
+    uint16_t knowledge_idx = 0xFFFFu;
+    uint16_t pad = 0;
+    int32_t level = 1;
+};
+static_assert(sizeof(KnowledgeLearnReqEntry) == 12u, "KnowledgeLearnReqEntry must match 12-byte engine stride");
+
+struct KnowledgeLearnReqSpan {
+    const KnowledgeLearnReqEntry* data = nullptr;
+    uint32_t count = 0;
+};
+
+using FnClientRequestLearnKnowledgeList = uint32_t*(__fastcall*)(
+    void* client_kn_comp,
+    uint32_t* out_err,
+    const KnowledgeLearnReqSpan* span,
+    uint8_t from_type);
+
+bool seh_read_item_all_knowledge_idxs(
+    const ResolvedSymbols& syms,
+    uint16_t item_key,
+    uint16_t* out_idxs,
+    size_t max_out,
+    size_t& out_count) noexcept {
+    out_count = 0;
+    if (!syms.g_item_static_info_mgr || !syms.fn_lookup_item_static_info || !out_idxs || max_out == 0u) {
+        return false;
+    }
+    __try {
+        void* mgr = *syms.g_item_static_info_mgr;
+        if (!mgr) {
+            return false;
+        }
+        auto lookup = reinterpret_cast<FnLookupByU16>(syms.fn_lookup_item_static_info);
+        const auto* info = reinterpret_cast<const uint8_t*>(lookup(mgr, item_key));
+        if (!info) {
+            return false;
+        }
+        auto push_unique = [&](uint16_t kn_idx) noexcept {
+            if (kn_idx == 0xFFFFu) {
+                return;
+            }
+            for (size_t i = 0; i < out_count; ++i) {
+                if (out_idxs[i] == kn_idx) {
+                    return;
+                }
+            }
+            if (out_count < max_out) {
+                out_idxs[out_count++] = kn_idx;
+            }
+        };
+        push_unique(*reinterpret_cast<const uint16_t*>(info + 0x5E));
+        const auto* inspect_hdr = *reinterpret_cast<const uint8_t* const*>(info + 0x1D0);
+        if (inspect_hdr) {
+            const auto* inspect_arr = *reinterpret_cast<const uint8_t* const*>(inspect_hdr + 0x00);
+            const uint32_t inspect_cnt = *reinterpret_cast<const uint32_t*>(inspect_hdr + 0x08);
+            if (inspect_arr && inspect_cnt > 0u && inspect_cnt <= kMaxSaneInspectPages) {
+                for (uint32_t page = 0; page < inspect_cnt; ++page) {
+                    const uint16_t page_kn = *reinterpret_cast<const uint16_t*>(
+                        inspect_arr + static_cast<size_t>(page) * kInspectDataEntryStride + kInspectDataKnowledgeOffset);
+                    push_unique(page_kn);
+                }
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_count = 0;
+        return false;
+    }
+}
+
+bool seh_invoke_request_learn_knowledge(
+    uintptr_t fn_va,
+    void* self_player_actor,
+    const uint16_t* kn_idxs,
+    uint32_t kn_count,
+    uint8_t from_type,
+    uint32_t& out_err) noexcept {
+    out_err = 0xE0000300u;
+    if (fn_va == 0 || !self_player_actor || !kn_idxs || kn_count == 0u || kn_count > 16u) {
+        return false;
+    }
+    __try {
+        const auto* actor = reinterpret_cast<const uint8_t*>(self_player_actor);
+        const auto* comps = *reinterpret_cast<const uint8_t* const*>(actor + 0x68);
+        if (!comps) {
+            out_err = 0xE0000301u;
+            return false;
+        }
+        void* kn_comp = *reinterpret_cast<void* const*>(comps + 0x150);
+        if (!kn_comp) {
+            out_err = 0xE0000302u;
+            return false;
+        }
+        KnowledgeLearnReqEntry entries[16]{};
+        for (uint32_t i = 0; i < kn_count; ++i) {
+            entries[i].source_actor_or_zero = 0u;
+            entries[i].knowledge_idx = kn_idxs[i];
+            entries[i].pad = 0u;
+            entries[i].level = 1;
+        }
+        KnowledgeLearnReqSpan span{entries, kn_count};
+        uint32_t err = 0;
+        auto fn = reinterpret_cast<FnClientRequestLearnKnowledgeList>(fn_va);
+        fn(kn_comp, &err, &span, from_type);
+        out_err = err;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out_err = 0xE0000303u;
+        return false;
+    }
+}
+
+} // namespace
+
+ReadDocSweepSummary GameBridge::run_read_doc_sweep(const AutoLootConfig& cfg, ReadDocScheduler& read_scheduler, uint64_t now_ms) {
+    ReadDocSweepSummary summary{};
+    if (!cfg.auto_read_documents) {
+        read_scheduler.clear();
+        read_doc_epoch_ = world_epoch_;
+        return summary;
+    }
+    if (!syms_.can_auto_read_documents() || !has_valid_engine_tls()) {
+        return summary;
+    }
+
+    RawWorldSnapshot world{};
+    if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
+        mark_world_not_ready();
+        read_scheduler.clear();
+        read_doc_epoch_ = world_epoch_;
+        return summary;
+    }
+    if (read_doc_epoch_ != world_epoch_) {
+        read_scheduler.clear();
+        read_doc_epoch_ = world_epoch_;
+    }
+    if (world_ready_since_ms_ == 0 || now_ms < world_ready_since_ms_) {
+        world_ready_since_ms_ = now_ms;
+        return summary;
+    }
+    if ((now_ms - world_ready_since_ms_) < 2000ULL) {
+        return summary;
+    }
+    if (should_pause_loot_for_ui_phase(world.ui_phase)) {
+        return summary;
+    }
+
+    summary.world_ready = true;
+
+    const uint8_t* kn_arr = nullptr;
+    uint32_t kn_cnt = 0;
+    if (!seh_read_knowledge_state_array(world.self_player_actor, kn_arr, kn_cnt)) {
+        return summary;
+    }
+
+    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
+        sell_scan_slots_.resize(kMaxSaneInventorySlots);
+        sell_scan_keys_.resize(kMaxSaneInventorySlots);
+        sell_scan_counts_.resize(kMaxSaneInventorySlots);
+        sell_scan_locked_.resize(kMaxSaneInventorySlots);
+    }
+    size_t occupied_count = 0;
+    uint32_t scanned_slots = 0;
+    bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
+    if (!seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
+            sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots)) {
+        return summary;
+    }
+    summary.scanned_slots = scanned_slots;
+
+    std::vector<ReadDocCandidate> docs;
+    uint16_t overflow_kn_buf[kMaxSaneInspectPages + 1u]{};
+
+    for (size_t i = 0; i < occupied_count; ++i) {
+        const uint16_t item_key = sell_scan_keys_[i];
+        const int64_t count = sell_scan_counts_[i];
+        if (item_key == 0xFFFFu || count <= 0) {
+            continue;
+        }
+        ItemStaticCacheEntry st{};
+        if (!lookup_item_static_cached(item_key, st)) {
+            continue;
+        }
+        if (!is_readable_knowledge_item_type(st.item_type, st.category_idx)) {
+            continue;
+        }
+        if (st.knowledge_count == 0u && !st.knowledge_overflow) {
+            continue;
+        }
+
+        const uint16_t* src_idxs = st.knowledge_idxs;
+        size_t src_cnt = st.knowledge_count;
+        if (st.knowledge_overflow) {
+            size_t full_cnt = 0;
+            if (seh_read_item_all_knowledge_idxs(syms_, item_key, overflow_kn_buf, kMaxSaneInspectPages + 1u, full_cnt)) {
+                src_idxs = overflow_kn_buf;
+                src_cnt = full_cnt;
+            }
+        }
+
+        ReadDocCandidate cand{};
+        cand.slot_no = sell_scan_slots_[i];
+        cand.item_key = item_key;
+        cand.count = count;
+        cand.item_type = st.item_type;
+        cand.category_idx = st.category_idx;
+
+        for (size_t k = 0; k < src_cnt; ++k) {
+            const uint16_t kn_idx = src_idxs[k];
+            if (kn_idx == 0xFFFFu || kn_idx >= kn_cnt) {
+                continue;
+            }
+            if (!seh_is_knowledge_idx_learned(kn_arr, kn_cnt, kn_idx)) {
+                cand.unlearned_knowledge_idxs.push_back(kn_idx);
+            }
+        }
+        if (!cand.unlearned_knowledge_idxs.empty()) {
+            docs.push_back(std::move(cand));
+        }
+    }
+
+    summary.confirmed_knowledge = read_scheduler.reconcile_confirmed_if(
+        [&](uint16_t kn_idx) noexcept { return seh_is_knowledge_idx_learned(kn_arr, kn_cnt, kn_idx); });
+
+    const auto batches = read_scheduler.select_batches(docs, cfg, now_ms, 8u, 1500u);
+    for (const auto& batch : batches) {
+        if (batch.knowledge_idxs.empty()) {
+            continue;
+        }
+        const uint32_t batch_cnt = static_cast<uint32_t>(std::min<size_t>(batch.knowledge_idxs.size(), 16u));
+        uint32_t err = 0;
+        if (seh_invoke_request_learn_knowledge(
+                syms_.fn_client_request_learn_knowledge,
+                world.self_player_actor,
+                batch.knowledge_idxs.data(),
+                batch_cnt,
+                batch.from_type,
+                err)) {
+            read_scheduler.record_dispatched(batch, now_ms);
+            summary.dispatched_knowledge += batch_cnt;
+            if (cfg.debug_logging) {
+                Logger::instance().info(
+                    "Auto-Read dispatch: count=%u fromType=0x%02X err=0x%X firstKn=%u",
+                    batch_cnt,
+                    static_cast<unsigned>(batch.from_type),
+                    err,
+                    static_cast<unsigned>(batch.knowledge_idxs[0]));
             }
         }
     }
@@ -6378,8 +6648,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
     RawWorldSnapshot world{};
     if (!seh_capture_world_snapshot(syms_, world) || !world.ready) {
         // Reset post-load settle timer and in-flight tracking whenever entering a loading screen or menu.
-        world_ready_since_ms_ = 0;
-        in_flight_dispatches_ = 0;
+        mark_world_not_ready();
         return summary;
     }
 

@@ -73,6 +73,7 @@ struct AutoLootConfig {
     // Auto-processing for collected inventory items (opt-in, default OFF)
     bool auto_butcher_birds = false;
     bool auto_open_loot_bags = false;
+    bool auto_read_documents = false;
 
     // Rarity filter (0=All/Common, 1=Uncommon+, 2=Rare+, 3=Epic+, 4=Legendary+, 5=Mythic)
     uint8_t min_rarity = kMinRarityAll;

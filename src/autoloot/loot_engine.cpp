@@ -1516,4 +1516,97 @@ void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gif
     gifts = std::move(dedup);
 }
 
+bool should_auto_read_document(const ReadDocCandidate& doc, const AutoLootConfig& cfg) noexcept {
+    if (!cfg.auto_read_documents) {
+        return false;
+    }
+    if (doc.slot_no == 0xFFFFu || doc.item_key == 0xFFFFu || doc.count <= 0) {
+        return false;
+    }
+    if (!is_readable_knowledge_item_type(doc.item_type, doc.category_idx)) {
+        return false;
+    }
+    return !doc.unlearned_knowledge_idxs.empty();
+}
+
+std::vector<PlannedReadBatch> ReadDocScheduler::select_batches(
+    const std::vector<ReadDocCandidate>& docs,
+    const AutoLootConfig& cfg,
+    uint64_t now_ms,
+    uint32_t max_knowledge_per_tick,
+    uint32_t min_retry_ms) {
+    std::vector<PlannedReadBatch> batches;
+    if (!cfg.auto_read_documents || max_knowledge_per_tick == 0u) {
+        return batches;
+    }
+
+    std::unordered_set<uint16_t> seen_kn;
+    uint32_t selected_total = 0;
+
+    for (const auto& doc : docs) {
+        if (selected_total >= max_knowledge_per_tick) {
+            break;
+        }
+        if (!should_auto_read_document(doc, cfg)) {
+            continue;
+        }
+        for (const uint16_t kn_idx : doc.unlearned_knowledge_idxs) {
+            if (selected_total >= max_knowledge_per_tick) {
+                break;
+            }
+            if (kn_idx == 0xFFFFu || !seen_kn.insert(kn_idx).second) {
+                continue;
+            }
+            uint8_t ft_idx = 0;
+            const auto it = attempts_.find(kn_idx);
+            if (it != attempts_.end()) {
+                if (it->second.next_from_type_idx >= kKnowledgeLearnFromTypeCount) {
+                    continue;
+                }
+                if (now_ms >= it->second.last_ms && (now_ms - it->second.last_ms) < min_retry_ms) {
+                    continue;
+                }
+                ft_idx = it->second.next_from_type_idx;
+            }
+            const uint8_t from_type = kKnowledgeLearnFromTypes[ft_idx];
+            PlannedReadBatch* target_batch = nullptr;
+            for (auto& b : batches) {
+                if (b.from_type == from_type) {
+                    target_batch = &b;
+                    break;
+                }
+            }
+            if (!target_batch) {
+                batches.push_back(PlannedReadBatch{from_type, {}});
+                target_batch = &batches.back();
+            }
+            target_batch->knowledge_idxs.push_back(kn_idx);
+            ++selected_total;
+        }
+    }
+    return batches;
+}
+
+void ReadDocScheduler::record_dispatched(const PlannedReadBatch& batch, uint64_t now_ms) {
+    for (const uint16_t kn_idx : batch.knowledge_idxs) {
+        if (kn_idx == 0xFFFFu) {
+            continue;
+        }
+        auto& st = attempts_[kn_idx];
+        st.last_ms = now_ms;
+        st.dispatched_once = true;
+        if (st.next_from_type_idx < kKnowledgeLearnFromTypeCount) {
+            ++st.next_from_type_idx;
+        }
+    }
+    // Bound map size defensively against extreme edge cases.
+    if (attempts_.size() > 2048u) {
+        attempts_.clear();
+    }
+}
+
+void ReadDocScheduler::clear() {
+    attempts_.clear();
+}
+
 } // namespace nax

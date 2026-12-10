@@ -180,6 +180,7 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "SellProtectCamp", nullptr, NAX_STR_FIELD(sell_protect_camp)},
     {"AutoSell", "SellProtectRomanceGifts", nullptr, NAX_STR_FIELD(sell_protect_romance_gifts)},
     {"AutoSell", "SellKeepBestEquip", nullptr, NAX_STR_FIELD(sell_keep_best_equip)},
+    {"AutoSell", "SellAutoReadDocuments", nullptr, NAX_STR_FIELD(sell_auto_read_documents)},
     {"AutoSell", "SellLearnedPapers", nullptr, NAX_STR_FIELD(sell_learned_papers)},
     {"AutoSell", "SecDefaultSell", nullptr, NAX_STR_FIELD(sec_default_sell)},
     {"AutoSell", "DefaultSellLabel", nullptr, NAX_STR_FIELD(default_sell_label)},
@@ -374,7 +375,8 @@ LanguagePack make_builtin_english_pack() {
     s.sell_protect_camp = L"Protect Camp-Donatable Items (Money, Food, Wood, Stone, Gear)";
     s.sell_protect_romance_gifts = L"Protect Romance Gift Items (Witches & Love Interests)";
     s.sell_keep_best_equip = L"Keep Best Gear per Type (Spear, Bow, etc.)";
-    s.sell_learned_papers = L"Sell Learned Papers, Books & Recipes (Sellable Only)";
+    s.sell_auto_read_documents = L"Auto-Read Books & Papers";
+    s.sell_learned_papers = L"Sell Learned Books & Papers";
     s.sec_default_sell = L"DEFAULT SELL THRESHOLD";
     s.default_sell_label = L"Default Sell Rule";
     s.sec_cat_overrides = L"SELL RULES BY CATEGORY";
@@ -508,7 +510,8 @@ LanguagePack make_builtin_german_pack() {
     s.sell_protect_camp = L"Lager-Spendengegenstände schützen (Geld, Nahrung, Holz, Stein)";
     s.sell_protect_romance_gifts = L"Liebesgeschenke schützen (Hexen & Heiratskandidaten)";
     s.sell_keep_best_equip = L"Beste Ausrüstung je Typ behalten";
-    s.sell_learned_papers = L"Gelernte Papiere, Bücher & Rezepte verkaufen";
+    s.sell_auto_read_documents = L"Bücher & Papiere auto-lesen";
+    s.sell_learned_papers = L"Gelernte Papiere verkaufen";
     s.sec_default_sell = L"STANDARDREGEL FÜR DEN VERKAUF";
     s.default_sell_label = L"Verkaufsgrenze";
     s.sec_cat_overrides = L"VERKAUFSREGELN NACH KATEGORIE";

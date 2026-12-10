@@ -39,6 +39,9 @@ nax::UseBoxScheduler g_use_box_scheduler;
 uint64_t g_last_use_box_sweep_ms = 0;
 uint32_t g_session_butchered_birds = 0;
 uint32_t g_session_opened_bags = 0;
+nax::ReadDocScheduler g_read_doc_scheduler;
+uint64_t g_last_read_doc_sweep_ms = 0;
+uint32_t g_session_read_knowledge = 0;
 bool g_in_sweep = false;
 
 // Rising-edge key latch states for Insert + F7..F11 hotkeys
@@ -243,6 +246,21 @@ void perform_use_box_sweep(uint64_t now_ms) {
         nax::InventoryCapacity inv{};
         g_bridge.probe_world_and_inventory(wr, inv);
         publish_overlay_status(wr, inv.is_full(), inv);
+    }
+}
+
+void perform_read_doc_sweep(uint64_t now_ms) {
+    if (g_in_sweep || g_stop_requested.load(std::memory_order_acquire)) {
+        return;
+    }
+    ReentrancyGuard guard(g_in_sweep);
+
+    const nax::ReadDocSweepSummary res = g_bridge.run_read_doc_sweep(g_cfg, g_read_doc_scheduler, now_ms);
+    if (res.confirmed_knowledge > 0) {
+        g_session_read_knowledge += res.confirmed_knowledge;
+        nax::Logger::instance().info(
+            "Auto-Read learned %u knowledge entry/entries (session total=%u).",
+            res.confirmed_knowledge, g_session_read_knowledge);
     }
 }
 
@@ -460,6 +478,10 @@ void __fastcall nax_simulation_tick_hook(void* self, uint8_t active) {
     if (active != 0 && (now_ms < g_last_sweep_ms || (now_ms - g_last_sweep_ms) >= g_cfg.scan_interval_ms)) {
         g_last_sweep_ms = now_ms;
         perform_sweep(false, now_ms);
+    }
+    if (active != 0 && (now_ms < g_last_read_doc_sweep_ms || (now_ms - g_last_read_doc_sweep_ms) >= 1000u)) {
+        g_last_read_doc_sweep_ms = now_ms;
+        perform_read_doc_sweep(now_ms);
     }
     if (active != 0 && (now_ms < g_last_sell_sweep_ms || (now_ms - g_last_sell_sweep_ms) >= g_cfg.sell_interval_ms)) {
         g_last_sell_sweep_ms = now_ms;

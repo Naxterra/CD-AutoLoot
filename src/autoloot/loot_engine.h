@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace nax {
@@ -604,5 +605,70 @@ std::string format_gift_group_label(std::string_view raw_group_name, uint32_t me
 // Sorts gifts by highest reward_affinity, then highest reward_friendly, then direct items before groups,
 // deduplicating direct items by item_idx and collapsed groups by group_idx, capped at max_entries.
 void sort_and_dedup_love_interest_gifts(std::vector<NearbyLoveInterestGift>& gifts, size_t max_entries = 10u);
+
+// Pure Auto-Read Documents (Books, Papers, Notes, Recipes) candidate filter and retry/batch scheduler.
+// Verified eKnowledgeFromType values passed to ClientKnowledgeActorComponent::requestLearnKnowledgeList (0x00B75D80):
+//   0x0D (item +0x5E), 0x15 (inventory scan), 0x09 / 0x0F / 0x1B (inspect/interaction), 0x00 (default).
+inline constexpr uint8_t kKnowledgeLearnFromTypes[6] = {0x0Du, 0x15u, 0x09u, 0x0Fu, 0x1Bu, 0x00u};
+inline constexpr size_t kKnowledgeLearnFromTypeCount = 6u;
+
+struct ReadDocCandidate {
+    uint16_t slot_no = 0xFFFFu;
+    uint16_t item_key = 0xFFFFu;
+    int64_t count = 0;
+    uint8_t item_type = 0;
+    uint16_t category_idx = 0xFFFFu;
+    std::vector<uint16_t> unlearned_knowledge_idxs;
+};
+
+bool should_auto_read_document(const ReadDocCandidate& doc, const AutoLootConfig& cfg) noexcept;
+
+struct PlannedReadBatch {
+    uint8_t from_type = 0x0Du;
+    std::vector<uint16_t> knowledge_idxs;
+};
+
+class ReadDocScheduler {
+public:
+    // Count previously dispatched knowledge indices verified as learned (level >= 1) by is_learned(kn_idx)
+    // and remove them from pending retry tracking. Unlearned entries whose items left inventory are NOT counted.
+    template <typename Pred>
+    uint32_t reconcile_confirmed_if(Pred&& is_learned) {
+        uint32_t confirmed = 0;
+        for (auto it = attempts_.begin(); it != attempts_.end();) {
+            if (it->second.dispatched_once && is_learned(it->first)) {
+                ++confirmed;
+                it = attempts_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return confirmed;
+    }
+
+    // Select up to max_knowledge_per_tick unlearned knowledge indices from eligible documents,
+    // grouped by their next eKnowledgeFromType attempt, respecting min_retry_ms and stopping after all
+    // kKnowledgeLearnFromTypeCount candidates have been attempted without success.
+    std::vector<PlannedReadBatch> select_batches(
+        const std::vector<ReadDocCandidate>& docs,
+        const AutoLootConfig& cfg,
+        uint64_t now_ms,
+        uint32_t max_knowledge_per_tick = 8u,
+        uint32_t min_retry_ms = 1500u);
+
+    // Record that a batch of knowledge indices was dispatched at now_ms.
+    void record_dispatched(const PlannedReadBatch& batch, uint64_t now_ms);
+
+    void clear();
+
+private:
+    struct AttemptState {
+        uint64_t last_ms = 0;
+        uint8_t next_from_type_idx = 0;
+        bool dispatched_once = false;
+    };
+
+    std::unordered_map<uint16_t, AttemptState> attempts_;
+};
 
 } // namespace nax

@@ -91,6 +91,9 @@ struct ResolvedSymbols {
     uintptr_t fn_lookup_item_use_info = 0;
     uintptr_t fn_server_use_random_box = 0;
 
+    // Native Auto-Read Documents (ClientKnowledgeActorComponent::requestLearnKnowledgeList, 0x00B75D80)
+    uintptr_t fn_client_request_learn_knowledge = 0;
+
     // StageInfoManager (0x73F3E88) for resolving world coordinates of nearby untaken quests
     void** g_stage_info_mgr = nullptr;
     // LocalizationManager (0x730A0E8) for resolving localized UI display names of NPCs and gift items
@@ -198,6 +201,19 @@ struct ResolvedSymbols {
                fn_get_inv_comp != 0 &&
                fn_server_use_random_box != 0;
     }
+
+    bool can_auto_read_documents() const noexcept {
+        return can_scan_world() &&
+               can_filter_rarity() &&
+               fn_client_request_learn_knowledge != 0;
+    }
+};
+
+struct ReadDocSweepSummary {
+    uint32_t scanned_slots = 0;
+    uint32_t dispatched_knowledge = 0;
+    uint32_t confirmed_knowledge = 0;
+    bool world_ready = false;
 };
 
 struct UseBoxSweepSummary {
@@ -270,6 +286,9 @@ public:
 
     // Drain queued Auto-Use (Bird Butcher / Loot Bag) server feedback.
     void drain_use_box_feedback(UseBoxScheduler& use_scheduler, uint64_t now_ms, UseBoxSweepSummary& summary);
+
+    // Scan Main Inventory (bagType == 1) on the simulation thread and learn unread knowledge from books, papers, notes, and recipes.
+    ReadDocSweepSummary run_read_doc_sweep(const AutoLootConfig& cfg, ReadDocScheduler& read_scheduler, uint64_t now_ms);
 
     // Update post-load world readiness timer (and reset in-flight state on loading screens) regardless of toggles.
     bool update_world_readiness(uint64_t now_ms, bool& out_world_ready, InventoryCapacity& out_inv) noexcept;
@@ -349,6 +368,15 @@ private:
     bool logged_quest_guard_unavailable_ = false;
     bool logged_romance_gift_guard_unavailable_ = false;
     uint64_t world_ready_since_ms_ = 0;
+    uint64_t world_epoch_ = 0;
+    uint64_t read_doc_epoch_ = 0;
+    void mark_world_not_ready() noexcept {
+        if (world_ready_since_ms_ != 0) {
+            world_ready_since_ms_ = 0;
+            ++world_epoch_;
+        }
+        in_flight_dispatches_ = 0;
+    }
     uint32_t in_flight_dispatches_ = 0;
     uint64_t last_dispatch_ms_ = 0;
     void* hooked_tick_obj_ = nullptr;

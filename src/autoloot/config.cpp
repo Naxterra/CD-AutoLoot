@@ -674,6 +674,8 @@ AutoLootConfig parse_config_text(std::string_view text) {
             cfg.auto_butcher_birds = parse_bool(val, cfg.auto_butcher_birds);
         } else if (key == "autoopenlootbags") {
             cfg.auto_open_loot_bags = parse_bool(val, cfg.auto_open_loot_bags);
+        } else if (key == "autoreaddocuments") {
+            cfg.auto_read_documents = parse_bool(val, cfg.auto_read_documents);
         }
         else if (key == "minrarity") cfg.min_rarity = parse_rarity(val, cfg.min_rarity);
         else if (key == "stopwheninventoryfull") cfg.stop_when_inventory_full = parse_bool(val, cfg.stop_when_inventory_full);
@@ -824,7 +826,9 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "; Opt-in (default 0): automatically butcher collected birds in Main Inventory so you do not have to butcher them one by one.\n"
         << "AutoButcherBirds=" << (clamped.auto_butcher_birds ? 1 : 0) << "\n"
         << "; Opt-in (default 0): automatically open lootable satchels, small bags, coin packs, and ammo packs in Main Inventory.\n"
-        << "AutoOpenLootBags=" << (clamped.auto_open_loot_bags ? 1 : 0) << "\n\n"
+        << "AutoOpenLootBags=" << (clamped.auto_open_loot_bags ? 1 : 0) << "\n"
+        << "; Opt-in (default 0): automatically learn unread knowledge from books, papers, notes, and recipes in Main Inventory (pairs with SellLearnedPapers=1 to auto-sell them afterward).\n"
+        << "AutoReadDocuments=" << (clamped.auto_read_documents ? 1 : 0) << "\n\n"
         << "[Filters]\n"
         << "; Minimum item rarity for items with known rarity (0=All, 1=Uncommon+, 2=Rare+, 3=Epic+, 4=Legendary+, 5=Mythic).\n"
         << "MinRarity=" << static_cast<unsigned>(clamped.min_rarity) << "\n\n"

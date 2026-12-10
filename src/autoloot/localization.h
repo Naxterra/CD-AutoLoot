@@ -40,6 +40,7 @@ struct UiStrings {
     std::wstring sell_protect_camp;
     std::wstring sell_protect_romance_gifts;
     std::wstring sell_keep_best_equip;
+    std::wstring sell_auto_read_documents;
     std::wstring sell_learned_papers;
     std::wstring sec_default_sell;
     std::wstring default_sell_label;

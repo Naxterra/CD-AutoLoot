@@ -591,6 +591,14 @@ def run_all(exe_path: str) -> int:
         # and vt[16] reads item_idx at [rcx+0x10] (0F B7 51 10).
         assert b"\xB0\x04\xC3" in code and b"\xB0\x06\xC3" in code and b"\x0F\xB7\x51\x10" in code
 
+    def test_client_request_learn_knowledge_aob_resolves_uniquely():
+        off = find_unique(
+            code,
+            cva,
+            "44 88 4C 24 20 48 89 54 24 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 68 49 8B D8 48 8B F2 4C 8B E9 4C 8B 71 08",
+        )
+        assert_in_code(cva + off, "fn_client_request_learn_knowledge")
+
     check("game_client_and_radius_aobs_resolve_uniquely", test_game_client_and_radius)
     check("dead_body_loot_and_client_net_aobs_resolve_uniquely", test_dead_body_loot_and_client_net)
     check("pickup_timer_0x80e_and_gimmick_static_info_aobs_resolve_uniquely", test_pickup_timer_0x80e_and_gimmick_static_info)
@@ -605,6 +613,7 @@ def run_all(exe_path: str) -> int:
     check("inspect_ui_phase_and_server_holder_offsets_verified", test_inspect_ui_phase_and_server_holder_offsets_verified)
     check("dead_body_has_lootable_drop_and_sub_item_offsets_verified", test_dead_body_has_lootable_drop_and_sub_item_offsets_verified)
     check("quest_condition_and_dropset_aobs_resolve_uniquely", test_quest_condition_and_dropset_aobs_resolve_uniquely)
+    check("client_request_learn_knowledge_aob_resolves_uniquely", test_client_request_learn_knowledge_aob_resolves_uniquely)
     check("server_actor_manager_and_zero_code_patch_invariant", test_server_actor_manager_and_no_code_patching_calls)
     check("winmm_proxy_exports_match_system32_and_use_static_crt", test_winmm_proxy_exports_and_static_crt)
     check("winmm_proxy_lazy_forwards_and_unloads_without_crash", test_winmm_proxy_lazy_forwards_and_unloads_without_crash)
