@@ -2912,6 +2912,53 @@ bool auto_read_documents_filters_batches_retries_and_round_trips(const char* cur
     CHECK(!de.strings.sell_auto_read_documents.empty());
     const std::string tmpl = nax::build_language_template_ini();
     CHECK(tmpl.find("SellAutoReadDocuments=") != std::string::npos);
+
+    // 5. Key Items bag (bag_type == 4) only sells verified-learned non-active-quest readables when SellLearnedPapers=1.
+    nax::AutoLootConfig sell_cfg{};
+    sell_cfg.auto_sell_enabled = true;
+    sell_cfg.sell_learned_papers = true;
+    sell_cfg.protect_active_quest_items = true;
+    sell_cfg.protect_romance_gift_items = true;
+    sell_cfg.protect_tools_and_utility = true;
+    sell_cfg.sell_default_below_rarity = nax::kSellBelowLegendary;
+
+    nax::SellCandidate key_book{};
+    key_book.bag_type = nax::kSellBagTypeKeyItems;
+    key_book.slot_no = 47;
+    key_book.item_key = 439;
+    key_book.count = 1;
+    key_book.item_type = nax::kItemTypeQuestBook;
+    key_book.category_idx = nax::kItemCategoryDocument;
+    key_book.static_info_resolved = true;
+    key_book.has_sell_currency = true;
+    key_book.knowledge_learned = false;
+    CHECK(!nax::should_auto_sell_item(key_book, sell_cfg)); // unread: never sell
+    key_book.knowledge_learned = true;
+    CHECK(nax::should_auto_sell_item(key_book, sell_cfg)); // learned: sellable!
+    key_book.needed_by_active_quest = true;
+    CHECK(!nax::should_auto_sell_item(key_book, sell_cfg)); // active quest: protected!
+
+    nax::SellCandidate key_non_doc = key_book;
+    key_non_doc.needed_by_active_quest = false;
+    key_non_doc.item_type = 0x2Cu; // QuestKey
+    CHECK(!nax::should_auto_sell_item(key_non_doc, sell_cfg)); // non-readable key item: never sell
+
+    // 6. Duplicate reusable tools (e.g. Equip_Shovel 6425) sell extras even when flagged as a romance gift, keeping 1 copy.
+    nax::SellCandidate s1{};
+    s1.slot_no = 37;
+    s1.item_key = 6425;
+    s1.count = 1;
+    s1.item_type = 0x3Au;
+    s1.category_idx = 87;
+    s1.static_info_resolved = true;
+    s1.has_sell_currency = true;
+    s1.is_romance_gift = true;
+    nax::SellCandidate s2 = s1;
+    s2.slot_no = 60;
+    std::vector<nax::SellCandidate> shovels{s1, s2};
+    nax::mark_duplicate_tools_sellable(shovels);
+    CHECK(!nax::should_auto_sell_item(shovels[0], sell_cfg)); // keeper copy protected
+    CHECK(nax::should_auto_sell_item(shovels[1], sell_cfg));  // duplicate copy sellable
     return true;
 }
 

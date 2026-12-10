@@ -71,6 +71,8 @@ struct SellCandidate {
     // _inspectDataList stride 0x68 + 0x1A, or ItemStaticInfo + 0x5E _knowledgeInfo) and every linked knowledge index
     // has level >= 1 in CommonKnowledgeActorComponent (+0x150) (fail-closed default: false).
     bool knowledge_learned = false;
+    // Inventory bag type: 1 = Main Inventory (default), 4 = Key Items bag (only learned readable papers/books/recipes may sell).
+    uint16_t bag_type = 1u;
 };
 
 struct InventoryCapacity {
@@ -243,6 +245,9 @@ constexpr uint8_t kServerSellFlagProtectCampDonation = 0x04u;
 constexpr uint8_t kServerSellFlagProtectLootBags = 0x08u;
 constexpr uint8_t kServerSellFlagDonateToCamp = 0x10u;
 constexpr uint8_t kServerSellFlagProtectRomanceGifts = 0x20u;
+constexpr uint8_t kServerSellFlagKeyItemsBag = 0x40u;
+constexpr uint16_t kSellBagTypeMainInventory = 1u;
+constexpr uint16_t kSellBagTypeKeyItems = 4u;
 constexpr uint8_t kServerUseBoxFlagOpenAll = 0x01u;
 constexpr uint8_t kServerUseBoxFlagIsBird = 0x02u;
 constexpr uint8_t kServerUseBoxFlagIsLootBag = 0x04u;
@@ -488,6 +493,7 @@ public:
         int64_t count = 0;
         AutoSellCategory category = AutoSellCategory::Protected;
         bool donate_to_camp = false;
+        uint16_t bag_type = kSellBagTypeMainInventory;
     };
 
     std::vector<PlannedSell> select_sells(
@@ -496,13 +502,13 @@ public:
         uint64_t now_ms,
         uint32_t min_retry_ms = 2000u);
 
-    void record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms);
-    void record_backoff(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint32_t backoff_ms);
+    void record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint16_t bag_type = kSellBagTypeMainInventory);
+    void record_backoff(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint32_t backoff_ms, uint16_t bag_type = kSellBagTypeMainInventory);
     void prune_expired(uint64_t now_ms, uint32_t base_cooldown_ms = 2000u);
     void clear();
 
 private:
-    static uint64_t make_key(uint16_t slot_no, uint16_t item_key) noexcept;
+    static uint64_t make_key(uint16_t bag_type, uint16_t slot_no, uint16_t item_key) noexcept;
 
     struct CooldownEntry {
         uint64_t last_ms = 0;

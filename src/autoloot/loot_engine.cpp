@@ -598,8 +598,21 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
         !(cfg.protect_tools_and_utility && item.is_duplicate_tool_copy)) {
         return false;
     }
-    if (cfg.protect_romance_gift_items && item.is_romance_gift) {
+    if (cfg.protect_romance_gift_items && item.is_romance_gift &&
+        !(cfg.protect_tools_and_utility && item.is_duplicate_tool_copy)) {
         return false;
+    }
+    // Key Items bag (bag_type == 4) may ONLY sell verified-learned readable books/papers/recipes when SellLearnedPapers=1.
+    if (item.bag_type == kSellBagTypeKeyItems) {
+        if (!cfg.sell_learned_papers ||
+            !is_readable_knowledge_item_type(item.item_type, item.category_idx) ||
+            !item.knowledge_learned) {
+            return false;
+        }
+        if (is_quest_typed_readable_item_type(item.item_type) && item.needed_by_active_quest) {
+            return false;
+        }
+        return !is_item_key_excluded_from_sell(item.item_key, cfg);
     }
     const AutoSellCategory cat = classify_item_sell_category(item.item_type, item.category_idx, item.is_furniture);
     const bool donate_cat = should_donate_category_to_camp(cat, cfg);
@@ -845,8 +858,10 @@ bool is_equipped_gimmick_attached_to_player(
     return self_actor_key != 0u && holder_actor_key == self_actor_key && hier_parent_key == self_actor_key;
 }
 
-uint64_t SellScheduler::make_key(uint16_t slot_no, uint16_t item_key) noexcept {
-    return (static_cast<uint64_t>(slot_no) << 16) | static_cast<uint64_t>(item_key);
+uint64_t SellScheduler::make_key(uint16_t bag_type, uint16_t slot_no, uint16_t item_key) noexcept {
+    return (static_cast<uint64_t>(bag_type) << 32) |
+           (static_cast<uint64_t>(slot_no) << 16) |
+           static_cast<uint64_t>(item_key);
 }
 
 std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
@@ -859,7 +874,7 @@ std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
         return planned;
     }
     planned.reserve(cfg.max_sells_per_tick);
-    std::unordered_set<uint16_t> seen_slots;
+    std::unordered_set<uint32_t> seen_slots;
     seen_slots.reserve(cfg.max_sells_per_tick * 2);
 
     for (const auto& item : items) {
@@ -869,10 +884,11 @@ std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
         if (!should_auto_sell_item(item, cfg)) {
             continue;
         }
-        if (!seen_slots.insert(item.slot_no).second) {
+        const uint32_t bag_slot = (static_cast<uint32_t>(item.bag_type) << 16) | static_cast<uint32_t>(item.slot_no);
+        if (!seen_slots.insert(bag_slot).second) {
             continue;
         }
-        const uint64_t k = make_key(item.slot_no, item.item_key);
+        const uint64_t k = make_key(item.bag_type, item.slot_no, item.item_key);
         const auto it = last_attempt_.find(k);
         if (it != last_attempt_.end()) {
             const uint32_t eff_cd = (it->second.min_cooldown_ms > min_retry_ms)
@@ -883,18 +899,19 @@ std::vector<SellScheduler::PlannedSell> SellScheduler::select_sells(
             }
         }
         const AutoSellCategory planned_cat = classify_item_sell_category(item.item_type, item.category_idx, item.is_furniture);
-        const bool planned_donate = should_donate_category_to_camp(planned_cat, cfg) && item.is_camp_donatable;
-        planned.push_back(PlannedSell{item.slot_no, item.item_key, item.count, planned_cat, planned_donate});
+        const bool planned_donate = (item.bag_type == kSellBagTypeMainInventory) &&
+            should_donate_category_to_camp(planned_cat, cfg) && item.is_camp_donatable;
+        planned.push_back(PlannedSell{item.slot_no, item.item_key, item.count, planned_cat, planned_donate, item.bag_type});
     }
     return planned;
 }
 
-void SellScheduler::record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms) {
-    last_attempt_[make_key(slot_no, item_key)] = CooldownEntry{now_ms, 0u};
+void SellScheduler::record_dispatched(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint16_t bag_type) {
+    last_attempt_[make_key(bag_type, slot_no, item_key)] = CooldownEntry{now_ms, 0u};
 }
 
-void SellScheduler::record_backoff(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint32_t backoff_ms) {
-    last_attempt_[make_key(slot_no, item_key)] = CooldownEntry{now_ms, backoff_ms};
+void SellScheduler::record_backoff(uint16_t slot_no, uint16_t item_key, uint64_t now_ms, uint32_t backoff_ms, uint16_t bag_type) {
+    last_attempt_[make_key(bag_type, slot_no, item_key)] = CooldownEntry{now_ms, backoff_ms};
 }
 
 void SellScheduler::prune_expired(uint64_t now_ms, uint32_t base_cooldown_ms) {

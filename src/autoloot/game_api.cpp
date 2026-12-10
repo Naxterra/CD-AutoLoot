@@ -232,6 +232,7 @@ struct ServerLootOutcome {
 struct ServerSellOutcome {
     uint16_t slot_no = 0xFFFFu;
     uint16_t item_key = 0xFFFFu;
+    uint16_t bag_type = kBagTypeMainInventory;
     uint16_t store_key = 0xFFFFu;
     uint16_t region_key = 0xFFFFu;
     int64_t count = 0;
@@ -572,7 +573,8 @@ bool seh_read_main_inventory_capacity(const uint8_t* self_comps, InventoryCapaci
 
 // Read occupied Main Inventory (bagType == 1) slots into caller-supplied buffer.
 // Equipped items live in a separate bag type and are never scanned here.
-bool seh_read_main_inventory_slots(const void* self_player_actor, uint16_t* out_slots, uint16_t* out_keys,
+bool seh_read_inventory_bag_slots(const void* self_player_actor, uint16_t target_bag_type,
+    uint16_t* out_slots, uint16_t* out_keys,
     int64_t* out_counts, bool* out_locked, size_t max_out, size_t& out_count, uint32_t& out_scanned_slots) noexcept {
     out_count = 0;
     out_scanned_slots = 0;
@@ -600,7 +602,7 @@ bool seh_read_main_inventory_slots(const void* self_player_actor, uint16_t* out_
                 continue;
             }
             const uint16_t bag_type = *reinterpret_cast<const uint16_t*>(bag + 0x10);
-            if (bag_type != kBagTypeMainInventory) {
+            if (bag_type != target_bag_type) {
                 continue;
             }
             const auto* items = *reinterpret_cast<const uint8_t* const*>(bag + 0x00);
@@ -631,6 +633,12 @@ bool seh_read_main_inventory_slots(const void* self_player_actor, uint16_t* out_
         out_scanned_slots = 0;
         return false;
     }
+}
+
+bool seh_read_main_inventory_slots(const void* self_player_actor, uint16_t* out_slots, uint16_t* out_keys,
+    int64_t* out_counts, bool* out_locked, size_t max_out, size_t& out_count, uint32_t& out_scanned_slots) noexcept {
+    return seh_read_inventory_bag_slots(self_player_actor, kBagTypeMainInventory,
+        out_slots, out_keys, out_counts, out_locked, max_out, out_count, out_scanned_slots);
 }
 
 // Verified live in CrimsonDesert.exe v1.0.0.3840:
@@ -2977,13 +2985,15 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
             return false;
         }
 
+        const bool is_key_items_bag = (req.flags & kServerSellFlagKeyItemsBag) != 0;
+        const uint16_t target_bag_type = is_key_items_bag ? kSellBagTypeKeyItems : kBagTypeMainInventory;
         const uint8_t* main_bag_items = nullptr;
         uint32_t main_bag_count = 0;
         const uint8_t* item_ptr = nullptr;
         for (uint32_t i = 0; i < bag_count; ++i) {
             const uint8_t* bag = bags[i];
             if (!bag) continue;
-            if (*reinterpret_cast<const uint16_t*>(bag + 0x10) != kBagTypeMainInventory) continue;
+            if (*reinterpret_cast<const uint16_t*>(bag + 0x10) != target_bag_type) continue;
             const auto* items = *reinterpret_cast<const uint8_t* const*>(bag + 0x00);
             const uint32_t array_count = *reinterpret_cast<const uint32_t*>(bag + 0x08);
             if (!items || req.slot_no >= array_count || array_count > kMaxSaneInventorySlots) {
@@ -3096,10 +3106,15 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
                 item_static[0x38], live_category_idx,
                 rb_single != kInvalidItemUseIdx, rb_all != kInvalidItemUseIdx);
         }
+        const bool is_dup_tool_allowed = protect_tools && item_static &&
+            is_deduplicable_tool_item(item_static[0x38], live_key) && has_other_tool_copy;
         if (!item_static || item_static[0x22] != 0 ||
             *reinterpret_cast<const uint32_t*>(item_static + 0x1A0) == 0 ||
+            (is_key_items_bag && (!sell_learned_papers ||
+                !is_readable_knowledge_item_type(item_static[0x38], live_category_idx) ||
+                !live_has_kn_link || !live_kn_learned)) ||
             (!want_camp_donate && protect_camp_donation && seh_item_static_has_camp_donation_currency(item_static)) ||
-            (protect_romance_gifts && is_server_romance_gift_item(live_key)) ||
+            (protect_romance_gifts && is_server_romance_gift_item(live_key) && !is_dup_tool_allowed) ||
             live_is_loot_bag ||
             !is_server_sell_category_allowed(item_static[0x38], live_category_idx, live_has_kn_link, sell_learned_papers, live_kn_learned) ||
             !is_server_tool_sell_allowed(item_static[0x38], live_key, protect_tools, has_other_tool_copy)) {
@@ -3216,7 +3231,7 @@ void seh_do_server_sell_exchange(const ResolvedSymbols& syms, void* self_player,
         ServerRemoveItemEntry rem{};
         rem.item_key = req.item_key;
         rem.item_uid = 0xFFFFFFFFFFFFFFFFULL;
-        rem.bag_type = kBagTypeMainInventory;
+        rem.bag_type = ((req.flags & kServerSellFlagKeyItemsBag) != 0) ? kSellBagTypeKeyItems : kBagTypeMainInventory;
         rem.slot_no = req.slot_no;
         rem.count = pricing.count;
         rem.bag_category = 0;
@@ -3294,6 +3309,7 @@ void execute_server_sell_task(const ResolvedSymbols& syms, void* self_player,
     out = ServerSellOutcome{};
     out.slot_no = req.slot_no;
     out.item_key = req.item_key;
+    out.bag_type = ((req.flags & kServerSellFlagKeyItemsBag) != 0) ? kSellBagTypeKeyItems : kBagTypeMainInventory;
 
     PreparedSellPricing pricing{};
     if (!seh_prepare_server_sell(syms, self_player, req, pricing) || !pricing.valid) {
@@ -5864,7 +5880,7 @@ void GameBridge::drain_sell_feedback(SellScheduler& sell_scheduler, uint64_t now
 
     for (size_t i = 0; i < failure_count; ++i) {
         const auto& f = failures[i];
-        sell_scheduler.record_backoff(f.slot_no, f.item_key, now_ms, kSellFailBackoffMs);
+        sell_scheduler.record_backoff(f.slot_no, f.item_key, now_ms, kSellFailBackoffMs, f.bag_type);
         const uint64_t sig = (static_cast<uint64_t>(f.item_key) << 32) | static_cast<uint64_t>(f.error_code);
         if (logged_sell_errors_.size() < 512 && logged_sell_errors_.insert(sig).second) {
             Logger::instance().info(
@@ -6069,6 +6085,65 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         candidates.push_back(cand);
     }
 
+    // Also scan Key Items bag (bag_type == 4) strictly for verified-learned readable books/papers/recipes when SellLearnedPapers=1.
+    if (cfg.sell_learned_papers && have_kn_state) {
+        size_t key_occ = 0;
+        uint32_t key_scanned = 0;
+        if (seh_read_inventory_bag_slots(world.self_player_actor, kSellBagTypeKeyItems,
+                sell_scan_slots_.data(), sell_scan_keys_.data(), sell_scan_counts_.data(), locked_ptr,
+                kMaxSaneInventorySlots, key_occ, key_scanned)) {
+            for (size_t i = 0; i < key_occ; ++i) {
+                const uint16_t item_key = sell_scan_keys_[i];
+                const int64_t count = sell_scan_counts_[i];
+                if (item_key == 0xFFFFu || count <= 0) {
+                    continue;
+                }
+                ItemStaticCacheEntry st{};
+                if (!lookup_item_static_cached(item_key, st) ||
+                    !is_readable_knowledge_item_type(st.item_type, st.category_idx) ||
+                    st.unsellable || !st.has_sell_currency ||
+                    st.knowledge_overflow || st.knowledge_count == 0u) {
+                    continue;
+                }
+                bool all_learned = true;
+                for (uint8_t k = 0; k < st.knowledge_count; ++k) {
+                    if (!seh_is_knowledge_idx_learned(kn_state_arr, kn_state_cnt, st.knowledge_idxs[k])) {
+                        all_learned = false;
+                        break;
+                    }
+                }
+                if (!all_learned) {
+                    continue;
+                }
+                SellCandidate cand{};
+                cand.bag_type = kSellBagTypeKeyItems;
+                cand.slot_no = sell_scan_slots_[i];
+                cand.item_key = item_key;
+                cand.count = count;
+                cand.locked = (sell_scan_locked_[i] != 0);
+                cand.needed_by_active_quest =
+                    quest_guard_verified &&
+                    (active_quest_item_keys.find(cand.item_key) != active_quest_item_keys.end());
+                cand.is_romance_gift =
+                    romance_gift_cache_built_ &&
+                    (romance_gift_item_keys_.find(cand.item_key) != romance_gift_item_keys_.end());
+                cand.item_rarity = st.rarity;
+                cand.item_type = st.item_type;
+                cand.category_idx = st.category_idx;
+                cand.unsellable = st.unsellable;
+                cand.has_sell_currency = st.has_sell_currency;
+                cand.is_camp_donatable = st.is_camp_donatable;
+                cand.is_furniture = st.is_furniture;
+                cand.static_info_resolved = true;
+                if (is_quest_typed_readable_item_type(st.item_type) && !quest_guard_verified) {
+                    cand.needed_by_active_quest = true;
+                }
+                cand.knowledge_learned = true;
+                candidates.push_back(cand);
+            }
+        }
+    }
+
     if (cfg.protect_tools_and_utility) {
         mark_duplicate_tools_sellable(candidates);
     }
@@ -6091,10 +6166,12 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         (eff_cfg.protect_romance_gift_items ? kServerSellFlagProtectRomanceGifts : 0u) |
         (eff_cfg.auto_open_loot_bags ? kServerSellFlagProtectLootBags : 0u);
     for (const auto& act : planned) {
-        const uint8_t item_flags = sell_flags | (act.donate_to_camp ? kServerSellFlagDonateToCamp : 0u);
+        const uint8_t item_flags = sell_flags |
+            (act.donate_to_camp ? kServerSellFlagDonateToCamp : 0u) |
+            (act.bag_type == kSellBagTypeKeyItems ? kServerSellFlagKeyItemsBag : 0u);
         if (seh_dispatch_server_sell(syms_, world.self_actor_key, world.self_session_id,
                 act.slot_no, act.item_key, act.count, item_flags)) {
-            sell_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms);
+            sell_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms, act.bag_type);
             ++summary.dispatched_sells;
         }
     }
@@ -6421,68 +6498,76 @@ ReadDocSweepSummary GameBridge::run_read_doc_sweep(const AutoLootConfig& cfg, Re
         sell_scan_counts_.resize(kMaxSaneInventorySlots);
         sell_scan_locked_.resize(kMaxSaneInventorySlots);
     }
-    size_t occupied_count = 0;
-    uint32_t scanned_slots = 0;
-    bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
-    if (!seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
-            sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots)) {
-        return summary;
-    }
-    summary.scanned_slots = scanned_slots;
-
     std::vector<ReadDocCandidate> docs;
     uint16_t overflow_kn_buf[kMaxSaneInspectPages + 1u]{};
 
-    for (size_t i = 0; i < occupied_count; ++i) {
-        const uint16_t item_key = sell_scan_keys_[i];
-        const int64_t count = sell_scan_counts_[i];
-        if (item_key == 0xFFFFu || count <= 0) {
-            continue;
+    auto scan_bag_for_unread_docs = [&](uint16_t bag_type) {
+        size_t occupied_count = 0;
+        uint32_t scanned_slots = 0;
+        bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
+        if (!seh_read_inventory_bag_slots(world.self_player_actor, bag_type,
+                sell_scan_slots_.data(), sell_scan_keys_.data(),
+                sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots)) {
+            return;
         }
-        ItemStaticCacheEntry st{};
-        if (!lookup_item_static_cached(item_key, st)) {
-            continue;
-        }
-        if (!is_readable_knowledge_item_type(st.item_type, st.category_idx)) {
-            continue;
-        }
-        if (st.knowledge_count == 0u && !st.knowledge_overflow) {
-            continue;
-        }
-
-        const uint16_t* src_idxs = st.knowledge_idxs;
-        size_t src_cnt = st.knowledge_count;
-        if (st.knowledge_overflow) {
-            size_t full_cnt = 0;
-            if (seh_read_item_all_knowledge_idxs(syms_, item_key, overflow_kn_buf, kMaxSaneInspectPages + 1u, full_cnt)) {
-                src_idxs = overflow_kn_buf;
-                src_cnt = full_cnt;
-            }
-        }
-
-        ReadDocCandidate cand{};
-        cand.slot_no = sell_scan_slots_[i];
-        cand.item_key = item_key;
-        cand.count = count;
-        cand.item_type = st.item_type;
-        cand.category_idx = st.category_idx;
-
-        for (size_t k = 0; k < src_cnt; ++k) {
-            const uint16_t kn_idx = src_idxs[k];
-            if (kn_idx == 0xFFFFu || kn_idx >= kn_cnt) {
+        summary.scanned_slots += scanned_slots;
+        for (size_t i = 0; i < occupied_count; ++i) {
+            const uint16_t item_key = sell_scan_keys_[i];
+            const int64_t count = sell_scan_counts_[i];
+            if (item_key == 0xFFFFu || count <= 0) {
                 continue;
             }
-            if (!seh_is_knowledge_idx_learned(kn_arr, kn_cnt, kn_idx)) {
-                cand.unlearned_knowledge_idxs.push_back(kn_idx);
+            ItemStaticCacheEntry st{};
+            if (!lookup_item_static_cached(item_key, st)) {
+                continue;
+            }
+            if (!is_readable_knowledge_item_type(st.item_type, st.category_idx)) {
+                continue;
+            }
+            if (st.knowledge_count == 0u && !st.knowledge_overflow) {
+                continue;
+            }
+
+            const uint16_t* src_idxs = st.knowledge_idxs;
+            size_t src_cnt = st.knowledge_count;
+            if (st.knowledge_overflow) {
+                size_t full_cnt = 0;
+                if (seh_read_item_all_knowledge_idxs(syms_, item_key, overflow_kn_buf, kMaxSaneInspectPages + 1u, full_cnt)) {
+                    src_idxs = overflow_kn_buf;
+                    src_cnt = full_cnt;
+                }
+            }
+
+            ReadDocCandidate cand{};
+            cand.slot_no = sell_scan_slots_[i];
+            cand.item_key = item_key;
+            cand.count = count;
+            cand.item_type = st.item_type;
+            cand.category_idx = st.category_idx;
+
+            for (size_t k = 0; k < src_cnt; ++k) {
+                const uint16_t kn_idx = src_idxs[k];
+                if (kn_idx == 0xFFFFu || kn_idx >= kn_cnt) {
+                    continue;
+                }
+                if (!seh_is_knowledge_idx_learned(kn_arr, kn_cnt, kn_idx)) {
+                    cand.unlearned_knowledge_idxs.push_back(kn_idx);
+                }
+            }
+            if (!cand.unlearned_knowledge_idxs.empty()) {
+                docs.push_back(std::move(cand));
             }
         }
-        if (!cand.unlearned_knowledge_idxs.empty()) {
-            docs.push_back(std::move(cand));
-        }
-    }
+    };
+
+    scan_bag_for_unread_docs(kBagTypeMainInventory);
+    scan_bag_for_unread_docs(kSellBagTypeKeyItems);
 
     summary.confirmed_knowledge = read_scheduler.reconcile_confirmed_if(
         [&](uint16_t kn_idx) noexcept { return seh_is_knowledge_idx_learned(kn_arr, kn_cnt, kn_idx); });
+    if (summary.confirmed_knowledge > 0u) {
+        has_idle_sell_fingerprint_ = false;
+    }
 
     const auto batches = read_scheduler.select_batches(docs, cfg, now_ms, 8u, 1500u);
     for (const auto& batch : batches) {
