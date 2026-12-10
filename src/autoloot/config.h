@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.7.3";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.7.3";
+inline constexpr const char* kAutoLootVersionA = "v1.7.4";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.7.4";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
