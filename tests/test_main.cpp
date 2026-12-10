@@ -1607,9 +1607,12 @@ bool duplicate_tools_keep_one_copy_and_protect_ammo_while_server_guard_blocks_la
     CHECK(!nax::should_auto_sell_item(bag[10], cfg)); // Arrows #1 kept
     CHECK(!nax::should_auto_sell_item(bag[11], cfg)); // Arrows #2 kept
 
-    // 2. Active quest requirement overrides duplicate tool selling (keeps all copies while needed).
+    // 2. Active quest requirement on a reusable tool keeps the single keeper copy while allowing extra duplicates to sell.
+    bag[0].needed_by_active_quest = true;
     bag[1].needed_by_active_quest = true;
-    CHECK(!nax::should_auto_sell_item(bag[1], cfg));
+    CHECK(!nax::should_auto_sell_item(bag[0], cfg));
+    CHECK(nax::should_auto_sell_item(bag[1], cfg));
+    bag[0].needed_by_active_quest = false;
     bag[1].needed_by_active_quest = false;
 
     // 3. Server-side defense-in-depth helper: blocks last copy of any tool, allows duplicate, always blocks ammo/bombs.

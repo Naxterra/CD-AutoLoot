@@ -594,7 +594,8 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
             return false;
         }
     }
-    if (cfg.protect_active_quest_items && item.needed_by_active_quest) {
+    if (cfg.protect_active_quest_items && item.needed_by_active_quest &&
+        !(cfg.protect_tools_and_utility && item.is_duplicate_tool_copy)) {
         return false;
     }
     if (cfg.protect_romance_gift_items && item.is_romance_gift) {
