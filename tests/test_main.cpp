@@ -2631,6 +2631,21 @@ bool dropped_items_only_mode_loots_corpses_and_dynamic_drops_while_skipping_stat
     herb.has_known_gather_sub_kind = true;
     CHECK(nax::classify_candidate(herb, cfg, 25.0f) == nax::LootActionKind::None);
 
+    // Detached gatherable wood drop from a felled tree (is_dropped_item=true, pickup=1, OreOrWood) -> looted.
+    nax::LootCandidate felled_wood = herb;
+    felled_wood.actor_key = 0xB01006ADu;
+    felled_wood.gather_sub_kind = nax::GatherableSubKind::OreOrWood;
+    felled_wood.is_dropped_item = true;
+    CHECK(nax::classify_candidate(felled_wood, cfg, 25.0f) == nax::LootActionKind::Gatherable);
+    // Respects LootOresAndWood=0 even when is_dropped_item=true.
+    cfg.loot_ores_and_wood = false;
+    CHECK(nax::classify_candidate(felled_wood, cfg, 25.0f) == nax::LootActionKind::None);
+    cfg.loot_ores_and_wood = true;
+    // Detached gatherable furniture is still skipped under LootDroppedItemsOnly=1.
+    nax::LootCandidate dropped_furn_gather = felled_wood;
+    dropped_furn_gather.gather_sub_kind = nax::GatherableSubKind::Furniture;
+    CHECK(nax::classify_candidate(dropped_furn_gather, cfg, 25.0f) == nax::LootActionKind::None);
+
     // Unmined ore vein -> skipped.
     nax::LootCandidate vein{};
     vein.actor_key = 0xB01014CBu;

@@ -1293,7 +1293,9 @@ LootActionKind classify_candidate(const LootCandidate& cand, const AutoLootConfi
             // exception is verified zero-interaction unmined ore veins (/00_common/collect/mine/ pure
             // Material cat-194 nodes) when both LootOresAndWood and LootUnminedOreVeins are enabled,
             // matching the server-shard re-verification in seh_invoke_server_loot_on_actor.
-            if (cfg.loot_dropped_items_only) {
+            if (cfg.loot_dropped_items_only &&
+                (!cand.is_dropped_item || !cand.has_pickup_interaction ||
+                    cand.is_furniture_item || cand.gather_sub_kind == GatherableSubKind::Furniture)) {
                 return LootActionKind::None;
             }
             if (!cand.has_pickup_interaction) {
