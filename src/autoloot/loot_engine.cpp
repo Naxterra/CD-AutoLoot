@@ -1047,11 +1047,13 @@ bool should_pause_loot_for_ui_phase(uint8_t ui_phase) noexcept {
 }
 
 bool is_gimmick_attached_to_actor(uint32_t holder_actor_key, uint32_t /*spawner_actor_key*/,
-    uint32_t hier_parent_key, uint32_t hier_root_key, uint32_t self_actor_key) noexcept {
+    uint32_t hier_parent_key, uint32_t hier_root_key, uint32_t self_actor_key,
+    bool is_ammo_direct_item) noexcept {
     // Verified live across Crimson Desert actors:
     // - ClientGimmickActorComponent + 0x1E0 (spawner_actor_key) is set on wild herbs and chopped drops; ignore it.
-    // - CommonGimmickActorComponent + 0x290 (holder_actor_key) stores the parent gimmick key on free world drops
-    //   spawned by chopped trees/logs (firewood_*, Collect_Wood_Branch_*) and mined ore veins (ore_*_01), where
+    // - CommonGimmickActorComponent + 0x2B8 (holder_actor_key) stores the parent gimmick key on free world drops
+    //   spawned by chopped trees/logs (firewood_*, Collect_Wood_Branch_*) and mined ore veins (ore_*_01), and the
+    //   shooter actor key on fired arrows stuck in the ground (gKey=8928, iKey=1, eItemType=0x00), where
     //   ClientHierarchyActorComponent + 0x1C (hier_parent_key) is 0 and hier_root_key is the drop itself (non-zero).
     // - Player-equipped props and Examine/Inspect papers have holder == self or hier_parent/root == self.
     // - NPC-held props (baskets, tools, backpacks, weapons) have BOTH holder != 0 and hier_parent != 0.
@@ -1061,8 +1063,11 @@ bool is_gimmick_attached_to_actor(uint32_t holder_actor_key, uint32_t /*spawner_
     if (self_actor_key == 0u) {
         return holder_actor_key != 0u || hier_parent_key != 0u || hier_root_key != 0u;
     }
-    if (holder_actor_key == self_actor_key || hier_parent_key == self_actor_key || hier_root_key == self_actor_key) {
+    if (hier_parent_key == self_actor_key || hier_root_key == self_actor_key) {
         return true;
+    }
+    if (holder_actor_key == self_actor_key) {
+        return !(is_ammo_direct_item && hier_parent_key == 0u && hier_root_key != 0u);
     }
     if (holder_actor_key != 0u && (hier_parent_key != 0u || hier_root_key == 0u)) {
         return true;
@@ -1071,12 +1076,12 @@ bool is_gimmick_attached_to_actor(uint32_t holder_actor_key, uint32_t /*spawner_
 }
 
 bool is_server_gimmick_attached_to_actor(uint32_t server_parent_key_290, uint32_t server_attach_key_2cc,
-    uint32_t srv_hier_parent_key, uint32_t self_actor_key) noexcept {
+    uint32_t srv_hier_parent_key, uint32_t self_actor_key, bool is_ammo_direct_item) noexcept {
     // Server-side defense in depth verified on live ServerGimmickActorComponent + ServerHierarchyActorComponent:
-    // - +0x2CC is non-zero on attached gimmick sub-parts/cores (e.g. rock dissolve cores, windmill blades).
-    // - +0x290 equals self_actor_key on Kliff's equipped weapons/shields/lanterns (even when +0x2CC and srv_hier+0x1C are 0),
-    //   whereas chopped-tree Timber, fallen Branches, and mined Ore chunks store the parent log/tree/vein gimmick at +0x290
-    //   with +0x2CC == 0 and srv_hier_parent_key == 0.
+    // - +0x310 is non-zero on attached gimmick sub-parts/cores (e.g. rock dissolve cores, windmill blades).
+    // - +0x2B8 equals self_actor_key on Kliff's equipped weapons/shields/lanterns (even when +0x310 and srv_hier+0x1C are 0),
+    //   whereas chopped-tree Timber, fallen Branches, mined Ore chunks, and fired ground arrows (eItemType=0x00) store their
+    //   source gimmick or shooter actor at +0x2B8 with +0x310 == 0 and srv_hier_parent_key == 0.
     // - Fail closed if self_actor_key == 0 and any parent/hierarchy key is non-zero.
     if (server_attach_key_2cc != 0u) {
         return true;
@@ -1084,8 +1089,11 @@ bool is_server_gimmick_attached_to_actor(uint32_t server_parent_key_290, uint32_
     if (self_actor_key == 0u) {
         return server_parent_key_290 != 0u || srv_hier_parent_key != 0u;
     }
-    if (server_parent_key_290 == self_actor_key || srv_hier_parent_key == self_actor_key) {
+    if (srv_hier_parent_key == self_actor_key) {
         return true;
+    }
+    if (server_parent_key_290 == self_actor_key) {
+        return !(is_ammo_direct_item && srv_hier_parent_key == 0u);
     }
     if (server_parent_key_290 != 0u && srv_hier_parent_key != 0u) {
         return true;
@@ -1167,8 +1175,17 @@ bool is_dropped_gimmick_prefab_or_key(std::string_view prefab_path, uint16_t gim
 }
 
 bool is_dropped_ground_item(uint32_t holder_actor_key, uint32_t hier_parent_key, uint32_t self_actor_key,
-    bool holder_is_intact_world_actor, bool is_furniture_item, bool is_drop_pouch_gimmick) noexcept {
-    if (is_furniture_item || holder_is_intact_world_actor) {
+    bool holder_is_intact_world_actor, bool is_furniture_item, bool is_drop_pouch_gimmick,
+    bool is_ammo_direct_item) noexcept {
+    if (is_furniture_item) {
+        return false;
+    }
+    // Fired combat arrows (eItemType=0x00) stuck in the ground keep their shooter's actor key in holder (+0x2B8)
+    // with hier_parent == 0, whereas static camp arrows on racks/tables have holder == 0.
+    if (is_ammo_direct_item && holder_actor_key != 0u && hier_parent_key == 0u) {
+        return true;
+    }
+    if (holder_is_intact_world_actor) {
         return false;
     }
     // 1. Verified engine loot-drop pouch or Silver drop gimmick.

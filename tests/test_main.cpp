@@ -2991,6 +2991,40 @@ bool auto_read_documents_filters_batches_retries_and_round_trips(const char* cur
     return true;
 }
 
+bool detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked(const char* current_test_name) {
+    constexpr uint32_t kSelf = 0xA0100001u;
+    constexpr uint32_t kArcher = 0xB02020DCu;
+    constexpr uint32_t kArrow = 0xB020237Eu;
+
+    // 1. Detached enemy-fired arrow (gKey=8928, iKey=1, eItemType=0x00) with living archer in holder (+0x2B8):
+    //    allowed on client, server, and Dropped Items Only mode.
+    CHECK(!nax::is_gimmick_attached_to_actor(kArcher, 0u, 0u, kArrow, kSelf, true));
+    CHECK(!nax::is_server_gimmick_attached_to_actor(kArcher, 0u, 0u, kSelf, true));
+    CHECK(nax::is_dropped_ground_item(kArcher, 0u, kSelf, true, false, false, true));
+
+    // 2. Detached player-fired arrow (holder == self, hierP == 0, hierR == arrow):
+    //    allowed on client, server, and Dropped Items Only mode.
+    CHECK(!nax::is_gimmick_attached_to_actor(kSelf, 0u, 0u, kArrow, kSelf, true));
+    CHECK(!nax::is_server_gimmick_attached_to_actor(kSelf, 0u, 0u, kSelf, true));
+    CHECK(nax::is_dropped_ground_item(kSelf, 0u, kSelf, true, false, false, true));
+
+    // 3. Player-equipped quiver or held arrow (hierP == self, hierR == self, or server_attach != 0):
+    //    always blocked even when is_ammo_direct_item == true.
+    CHECK(nax::is_gimmick_attached_to_actor(kSelf, 0u, kSelf, kSelf, kSelf, true));
+    CHECK(nax::is_gimmick_attached_to_actor(kSelf, 0u, 0u, kSelf, kSelf, true));
+    CHECK(nax::is_server_gimmick_attached_to_actor(kSelf, 0u, kSelf, kSelf, true));
+    CHECK(nax::is_server_gimmick_attached_to_actor(kSelf, 1u, 0u, kSelf, true));
+
+    // 4. Non-ammo player-equipped weapon/shield/lantern (holder == self, is_ammo_direct_item == false):
+    //    still blocked on both client and server.
+    CHECK(nax::is_gimmick_attached_to_actor(kSelf, 0u, 0u, kArrow, kSelf, false));
+    CHECK(nax::is_server_gimmick_attached_to_actor(kSelf, 0u, 0u, kSelf, false));
+
+    // 5. Static camp arrow (holder == 0) remains skipped under Dropped Items Only mode.
+    CHECK(!nax::is_dropped_ground_item(0u, 0u, kSelf, false, false, false, true));
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3071,6 +3105,7 @@ int main(int argc, char** argv) {
     run_test("romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips", romance_gift_protection_blocks_auto_sell_and_camp_donate_and_round_trips);
     run_test("love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly", love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly);
     run_test("auto_read_documents_filters_batches_retries_and_round_trips", auto_read_documents_filters_batches_retries_and_round_trips);
+    run_test("detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked", detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

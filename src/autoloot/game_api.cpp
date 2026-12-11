@@ -2226,30 +2226,44 @@ bool seh_inspect_gimmick_dynamic(const ResolvedSymbols& syms, void* gimmick_comp
         out.ownership_state = eff_own;
         // Only Wild (2) and Discard (3) are unowned; Possesion (0) and Shop (1) belong to NPCs/shops (stealing).
         out.is_owned_by_others = !is_unowned_gimmick(eff_own);
-        // Skip gimmicks held by or attached to the player (holder == self or hier_parent/root == self)
-        // or NPC-held props (holder != 0 && hier_parent != 0), while allowing free resource drops spawned by
-        // chopped trees/logs (firewood_*, Collect_Wood_Branch_*) and mined ore veins (ore_*_01) where +0x290
-        // points to the parent gimmick and hier_parent (+0x1C) is 0.
-        out.is_attached_to_player = is_gimmick_attached_to_actor(
-            holder_key, owner_key, hier_parent_key, hier_root_key, self_actor_key);
-        out.active = !out.is_attached_to_player &&
-                     (steal_locked == 0) &&
-                     ((flags & kGimmickFlagActive) != 0) &&
-                     ((flags & kGimmickFlagBlockedMask) == 0);
-        if (!out.active) {
-            return true;
-        }
-
         // Direct ground item stored on GimmickActorComponent + 0xC0.
         const auto* item_data = *reinterpret_cast<const uint8_t* const*>(gc + 0xC0);
         const void* empty_item = syms.g_empty_item_data ? *syms.g_empty_item_data : nullptr;
+        bool is_ammo_direct_item = false;
         if (item_data && item_data != empty_item) {
             const uint16_t item_key = *reinterpret_cast<const uint16_t*>(item_data + 8);
             const int64_t item_count = *reinterpret_cast<const int64_t*>(item_data + 0x10);
             if (item_key != 0xFFFF && item_count > 0) {
                 out.has_direct_item = true;
                 out.direct_item_key = item_key;
+                if (holder_key == self_actor_key && hier_parent_key == 0u &&
+                    hier_root_key != 0u && hier_root_key != self_actor_key &&
+                    syms.g_item_static_info_mgr && syms.fn_lookup_item_static_info) {
+                    void* item_mgr = *syms.g_item_static_info_mgr;
+                    if (item_mgr) {
+                        auto lookup_item = reinterpret_cast<FnLookupByU16>(syms.fn_lookup_item_static_info);
+                        const auto* item_info = reinterpret_cast<const uint8_t*>(lookup_item(item_mgr, item_key));
+                        if (item_info && item_info[0x38] == kItemTypeAmmo) {
+                            is_ammo_direct_item = true;
+                        }
+                    }
+                }
             }
+        }
+        // Skip gimmicks held by or attached to the player (holder == self or hier_parent/root == self)
+        // or NPC-held props (holder != 0 && hier_parent != 0), while allowing free resource drops spawned by
+        // chopped trees/logs (firewood_*, Collect_Wood_Branch_*), mined ore veins (ore_*_01), and detached fired
+        // arrows (eItemType == 0x00) where +0x2B8 points to the parent gimmick or shooter and hier_parent (+0x1C) is 0.
+        out.is_attached_to_player = is_gimmick_attached_to_actor(
+            holder_key, owner_key, hier_parent_key, hier_root_key, self_actor_key, is_ammo_direct_item);
+        out.active = !out.is_attached_to_player &&
+                     (steal_locked == 0) &&
+                     ((flags & kGimmickFlagActive) != 0) &&
+                     ((flags & kGimmickFlagBlockedMask) == 0);
+        if (!out.active) {
+            out.has_direct_item = false;
+            out.direct_item_key = 0xFFFFu;
+            return true;
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2610,11 +2624,6 @@ void seh_invoke_server_loot_on_actor(const ResolvedSymbols& syms, void* target_a
                 if (srv_hier) {
                     srv_hier_parent = *reinterpret_cast<const uint32_t*>(srv_hier + 0x1C);
                 }
-                if (is_server_gimmick_attached_to_actor(server_parent_290, server_attach_2cc, srv_hier_parent, self_key)) {
-                    out.executed = false;
-                    out.error_code = 0xE0000010u;
-                    return;
-                }
                 const bool allow_steal = (payload_flags & kServerLootFlagAllowStealing) != 0u;
                 const uint8_t effective_ownership = sgc[0x61] == kOwnershipInherit ? sgc[0x60] : sgc[0x61];
                 if (!allow_steal && !is_unowned_gimmick(effective_ownership)) {
@@ -2624,10 +2633,11 @@ void seh_invoke_server_loot_on_actor(const ResolvedSymbols& syms, void* target_a
                 }
                 // Server-side defense in depth against Abyss Floating Cores, Tokamak/Troll Lake puzzle parts,
                 // housing benches, wagon docking parts, and live battle bombs:
-                // 1) Block internal gimmick-attach direct items (eItemType == 0x66, verified at sgc + 0xC0).
+                // 1) Inspect direct item at sgc + 0xC0 and block internal gimmick-attach direct items (eItemType == 0x66).
                 const auto* srv_item_data = *reinterpret_cast<const uint8_t* const*>(sgc + 0xC0);
                 const void* empty_item = syms.g_empty_item_data ? *syms.g_empty_item_data : nullptr;
                 bool has_direct_item = false;
+                uint8_t live_item_type = 0xFFu;
                 if (srv_item_data && srv_item_data != empty_item) {
                     const uint16_t live_item_key = *reinterpret_cast<const uint16_t*>(srv_item_data + 0x08);
                     const int64_t live_item_count = *reinterpret_cast<const int64_t*>(srv_item_data + 0x10);
@@ -2648,12 +2658,23 @@ void seh_invoke_server_loot_on_actor(const ResolvedSymbols& syms, void* target_a
                             out.error_code = 0xE0000017u;
                             return;
                         }
+                        live_item_type = item_info[0x38];
                         has_direct_item = true;
                     }
                 }
                 if (out.kind == LootActionKind::GroundItem && !has_direct_item) {
                     out.executed = false;
                     out.error_code = 0xE0000017u;
+                    return;
+                }
+                // Fired arrows stuck in the ground (eItemType == 0x00, +0x310 == 0, srv_hier+0x1C == 0) retain
+                // their shooter's actor key in +0x2B8 even while the shooter is still alive or is self_player.
+                const bool is_detached_ammo =
+                    (out.kind == LootActionKind::GroundItem && has_direct_item && live_item_type == kItemTypeAmmo);
+                if (is_server_gimmick_attached_to_actor(
+                        server_parent_290, server_attach_2cc, srv_hier_parent, self_key, is_detached_ammo)) {
+                    out.executed = false;
+                    out.error_code = 0xE0000010u;
                     return;
                 }
                 // 2) Re-verify live GimmickStaticInfo (sgc + 0x48, verified in pickUpItem) exposes a real
@@ -2683,9 +2704,11 @@ void seh_invoke_server_loot_on_actor(const ResolvedSymbols& syms, void* target_a
                     out.error_code = 0xE0000018u;
                     return;
                 }
-                // If +0x290 is non-zero and not yet verified against ServerActorManager, ask caller to release
+                // If +0x2B8 is non-zero and not yet verified against ServerActorManager, ask caller to release
                 // this target ref first, verify the source actor, and retry with all target checks repeated.
-                if (server_parent_290 != 0u && server_parent_290 != verified_parent_290) {
+                // Detached fired ammo (eItemType == 0x00, +0x310 == 0, srv_hier+0x1C == 0) is exempt because
+                // arrows stuck in the ground retain their living shooter's actor key in +0x2B8.
+                if (server_parent_290 != 0u && server_parent_290 != verified_parent_290 && !is_detached_ammo) {
                     out_need_verify_parent_290 = server_parent_290;
                     return;
                 }
@@ -6840,6 +6863,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
         uint32_t holder_actor_key = 0;
         uint32_t hier_parent_key = 0;
         bool is_drop_pouch_gimmick = false;
+        bool is_ammo_direct_item = false;
     };
     std::vector<PendingDropMeta> pending_drop_checks;
 
@@ -6928,6 +6952,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                 cand.has_direct_item = dyn.has_direct_item;
                 cand.is_owned_by_others = dyn.is_owned_by_others;
                 cand.is_attached_to_player = dyn.is_attached_to_player;
+                bool is_ammo_direct_item = false;
                 if (dyn.active && dyn.has_direct_item && dyn.direct_item_key != 0xFFFFu) {
                     ItemStaticCacheEntry item_st{};
                     if (lookup_item_static_cached(dyn.direct_item_key, item_st)) {
@@ -6935,6 +6960,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                         cand.has_known_rarity = true;
                         cand.is_non_lootable_internal_item = is_non_lootable_internal_item_type(item_st.item_type);
                         cand.is_furniture_item = item_st.is_furniture;
+                        is_ammo_direct_item = (item_st.item_type == kItemTypeAmmo);
                     } else {
                         // Fail closed whenever the direct item type cannot be verified (lookup miss, fallback row,
                         // or unresolved ItemStaticInfo symbols after a game update).
@@ -6954,7 +6980,8 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                         cand.has_known_gather_sub_kind = st.has_known_gather_sub_kind;
                         cand.is_unmined_ore_vein = st.is_unmined_ore_vein;
                         pending_drop_checks.push_back(PendingDropMeta{
-                            candidates.size(), dyn.holder_actor_key, hier_parent_key, st.is_drop_pouch_gimmick});
+                            candidates.size(), dyn.holder_actor_key, hier_parent_key,
+                            st.is_drop_pouch_gimmick, is_ammo_direct_item});
                     }
                 }
             }
@@ -6977,7 +7004,8 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                 (intact_world_actor_keys.count(meta.holder_actor_key) != 0u);
             c.is_dropped_item = is_dropped_ground_item(
                 meta.holder_actor_key, meta.hier_parent_key, world.self_actor_key,
-                holder_is_intact, c.is_furniture_item, meta.is_drop_pouch_gimmick);
+                holder_is_intact, c.is_furniture_item, meta.is_drop_pouch_gimmick,
+                meta.is_ammo_direct_item);
         }
     }
 

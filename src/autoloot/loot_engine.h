@@ -151,9 +151,11 @@ constexpr uint8_t kUiPhaseInspect = 0x08u;
 
 bool should_pause_loot_for_ui_phase(uint8_t ui_phase) noexcept;
 bool is_gimmick_attached_to_actor(uint32_t holder_actor_key, uint32_t owner_actor_key,
-    uint32_t hier_parent_key, uint32_t hier_root_key, uint32_t self_actor_key) noexcept;
+    uint32_t hier_parent_key, uint32_t hier_root_key, uint32_t self_actor_key,
+    bool is_ammo_direct_item = false) noexcept;
 bool is_server_gimmick_attached_to_actor(uint32_t server_parent_key_290, uint32_t server_attach_key_2cc,
-    uint32_t srv_hier_parent_key, uint32_t self_actor_key) noexcept;
+    uint32_t srv_hier_parent_key, uint32_t self_actor_key,
+    bool is_ammo_direct_item = false) noexcept;
 // Call after checking that the gimmick is detached. A dead character may remain the source of a direct ground item.
 bool is_server_parent_actor_safe_for_gimmick_drop(bool parent_found, uint8_t parent_actor_type,
     bool parent_confirmed_dead, LootActionKind kind) noexcept;
@@ -181,7 +183,8 @@ constexpr uint8_t kItemTypeInternalGimmickAttach = 0x66u;
 bool is_non_lootable_internal_item_type(uint8_t item_type) noexcept;
 bool is_dropped_gimmick_prefab_or_key(std::string_view prefab_path, uint16_t gimmick_key) noexcept;
 bool is_dropped_ground_item(uint32_t holder_actor_key, uint32_t hier_parent_key, uint32_t self_actor_key,
-    bool holder_is_intact_world_actor, bool is_furniture_item, bool is_drop_pouch_gimmick) noexcept;
+    bool holder_is_intact_world_actor, bool is_furniture_item, bool is_drop_pouch_gimmick,
+    bool is_ammo_direct_item = false) noexcept;
 
 #pragma pack(push, 1)
 struct PickUpItemOnceTimerPayload {
@@ -272,6 +275,7 @@ NaxServerUseBoxPayload make_server_use_box_payload(uint16_t slot_no, uint16_t it
 
 // Verified across all 223 catchable CharacterStaticInfo entries in CrimsonDesert.exe:
 // all 96 live swimming fish & aquatic fishing creatures resolve to eItemType::Fish (0x10).
+constexpr uint8_t kItemTypeAmmo = 0x00u;
 constexpr uint8_t kItemTypeAnimal = 0x02u;
 constexpr uint8_t kItemTypeFish = 0x10u;
 constexpr uint8_t kItemTypeMaterial = 0x1Fu;
