@@ -1453,7 +1453,7 @@ void LootScheduler::clear() {
 
 bool is_valid_server_timer_handler_vtable(
     uintptr_t vtable_va,
-    uintptr_t rtti_col_va,
+    uintptr_t /*rtti_col_va*/,
     uintptr_t slot2_va,
     size_t required_slots,
     uintptr_t module_base,
@@ -1474,29 +1474,23 @@ bool is_valid_server_timer_handler_vtable(
     if (table_bytes / sizeof(uintptr_t) != required_slots) {
         return false;
     }
-    // Case 1: Original in-module vtable (vtable and vtable[-1] inside module; RTTI locator in-module or 0 under /GR-).
+    const bool has_code_bounds = (code_base != 0 && code_size != 0 && (code_base + code_size) >= code_base);
+    const uintptr_t code_end = has_code_bounds ? (code_base + code_size) : 0u;
+    const bool slot0_or_1_in_code = has_code_bounds &&
+        ((slot0_va >= code_base && slot0_va < code_end) || (slot1_va >= code_base && slot1_va < code_end));
+
+    // Case 1: Original in-module vtable. Under /GR- (no RTTI), vtable[-1] is the adjacent handler's last slot
+    // (which a third-party ASI mod like AbyssFortune may hook to point outside CrimsonDesert.exe), so never reject
+    // an in-module vtable based on vtable[-1].
     if (vtable_va >= module_base && vtable_va <= module_end - table_bytes) {
         const uintptr_t rtti_slot_va = vtable_va - sizeof(uintptr_t);
         if (rtti_slot_va >= module_base && rtti_slot_va < module_end) {
-            if (rtti_col_va == 0 || (rtti_col_va >= module_base && rtti_col_va < module_end)) {
-                return true;
-            }
-            return false;
+            return !has_code_bounds || slot0_or_1_in_code;
         }
     }
     // Case 2: Third-party heap-cloned or external-DLL vtable (e.g. another ASI mod hooking 0x080E/0x0804).
     // Accept only when at least one unmodified virtual slot (slot 0 or slot 1) still points into the game's code section.
-    if (code_base != 0 && code_size != 0) {
-        const uintptr_t code_end = code_base + static_cast<uintptr_t>(code_size);
-        if (code_end >= code_base) {
-            const bool slot0_in_code = (slot0_va >= code_base && slot0_va < code_end);
-            const bool slot1_in_code = (slot1_va >= code_base && slot1_va < code_end);
-            if (slot0_in_code || slot1_in_code) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return slot0_or_1_in_code;
 }
 
 std::string format_gift_group_label(std::string_view raw_group_name, uint32_t member_count) {

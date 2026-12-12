@@ -2312,14 +2312,17 @@ bool server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_inv
     constexpr uintptr_t kInCodeSlot0 = kModBase + 0x02F01230ULL;
     CHECK(nax::is_valid_server_timer_handler_vtable(
         kHeapVtableVa, 0ULL, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize, kInCodeSlot0, 0ULL, kCodeBase, kCodeSize));
+    // /GR- in-module vtable where vtable[-1] is the adjacent handler's slot2 hooked by AbyssFortuneProbe.asi still passes!
+    CHECK(nax::is_valid_server_timer_handler_vtable(
+        kVtableVa, kThirdPartyAsiSlot2Va, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize, kInCodeSlot0, 0ULL, kCodeBase, kCodeSize));
     // External vtable with neither slot0 nor slot1 in game code is rejected.
     CHECK(!nax::is_valid_server_timer_handler_vtable(
         kHeapVtableVa, 0ULL, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize, kThirdPartyAsiSlot2Va, 0ULL, kCodeBase, kCodeSize));
 
-    // 3. Null slot 2, out-of-module vtable, out-of-module RTTI locator, or zero slots are rejected.
+    // 3. Null slot 2, out-of-module vtable (without in-code slot0/1), boundary vtable, or zero slots are rejected.
     CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, 0ULL, 8u, kModBase, kImgSize));
     CHECK(!nax::is_valid_server_timer_handler_vtable(kThirdPartyAsiSlot2Va, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
-    CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kThirdPartyAsiSlot2Va, kVanillaSlot2Va, 8u, kModBase, kImgSize));
+    CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize, kThirdPartyAsiSlot2Va, 0ULL, kCodeBase, kCodeSize));
     CHECK(!nax::is_valid_server_timer_handler_vtable(kModBase, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
     CHECK(!nax::is_valid_server_timer_handler_vtable(kModBase + kImgSize - 8u, kRttiColVa, kVanillaSlot2Va, 8u, kModBase, kImgSize));
     CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kVanillaSlot2Va, 0u, kModBase, kImgSize));

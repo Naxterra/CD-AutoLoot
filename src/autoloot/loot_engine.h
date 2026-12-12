@@ -581,10 +581,13 @@ private:
 
 // Validates a TrocTr server timer handler vtable before cloning (0x080E) or
 // resolving the handler object for an AOB-verified engine timer callback (0x0804).
-// Third-party ASI mods (such as AbyssFortune) may hook vtable[2] (+0x10) or replace
-// the handler's vtable pointer with a heap-cloned vtable outside CrimsonDesert.exe;
-// accept both in-module engine vtables (with in-module or null /GR- RTTI) and
-// external cloned vtables whose unmodified slot0 or slot1 still points into the game's code section.
+// Under /GR- (no RTTI, Crimson Desert 1.0.0.3999+), consecutive TrocTr handler vtables
+// are packed back-to-back in .bss with no RTTI locator between them, so vtable[-1] is
+// the previous handler's slot 2 (which a third-party ASI mod such as AbyssFortune may
+// hook to point outside CrimsonDesert.exe). Accept in-module vtables whenever slot 2
+// is non-null (and slot0/slot1 is in-code when code bounds are provided), and accept
+// external heap-cloned vtables whenever slot 2 is non-null and slot0 or slot1 points
+// into the game's code section.
 bool is_valid_server_timer_handler_vtable(
     uintptr_t vtable_va,
     uintptr_t rtti_col_va,
