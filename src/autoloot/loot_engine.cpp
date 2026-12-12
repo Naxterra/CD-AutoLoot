@@ -1457,7 +1457,11 @@ bool is_valid_server_timer_handler_vtable(
     uintptr_t slot2_va,
     size_t required_slots,
     uintptr_t module_base,
-    uint32_t image_size) noexcept {
+    uint32_t image_size,
+    uintptr_t slot0_va,
+    uintptr_t slot1_va,
+    uintptr_t code_base,
+    size_t code_size) noexcept {
     if (module_base == 0 || image_size < sizeof(uintptr_t) || required_slots == 0 ||
         vtable_va < sizeof(uintptr_t) || slot2_va == 0) {
         return false;
@@ -1467,17 +1471,32 @@ bool is_valid_server_timer_handler_vtable(
         return false;
     }
     const size_t table_bytes = required_slots * sizeof(uintptr_t);
-    if (table_bytes / sizeof(uintptr_t) != required_slots || vtable_va > module_end - table_bytes) {
+    if (table_bytes / sizeof(uintptr_t) != required_slots) {
         return false;
     }
-    const uintptr_t rtti_slot_va = vtable_va - sizeof(uintptr_t);
-    if (rtti_slot_va < module_base || rtti_slot_va >= module_end) {
-        return false;
+    // Case 1: Original in-module vtable (vtable and vtable[-1] inside module; RTTI locator in-module or 0 under /GR-).
+    if (vtable_va >= module_base && vtable_va <= module_end - table_bytes) {
+        const uintptr_t rtti_slot_va = vtable_va - sizeof(uintptr_t);
+        if (rtti_slot_va >= module_base && rtti_slot_va < module_end) {
+            if (rtti_col_va == 0 || (rtti_col_va >= module_base && rtti_col_va < module_end)) {
+                return true;
+            }
+            return false;
+        }
     }
-    if (rtti_col_va < module_base || rtti_col_va >= module_end) {
-        return false;
+    // Case 2: Third-party heap-cloned or external-DLL vtable (e.g. another ASI mod hooking 0x080E/0x0804).
+    // Accept only when at least one unmodified virtual slot (slot 0 or slot 1) still points into the game's code section.
+    if (code_base != 0 && code_size != 0) {
+        const uintptr_t code_end = code_base + static_cast<uintptr_t>(code_size);
+        if (code_end >= code_base) {
+            const bool slot0_in_code = (slot0_va >= code_base && slot0_va < code_end);
+            const bool slot1_in_code = (slot1_va >= code_base && slot1_va < code_end);
+            if (slot0_in_code || slot1_in_code) {
+                return true;
+            }
+        }
     }
-    return true;
+    return false;
 }
 
 std::string format_gift_group_label(std::string_view raw_group_name, uint32_t member_count) {

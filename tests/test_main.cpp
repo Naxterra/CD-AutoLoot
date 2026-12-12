@@ -2303,6 +2303,18 @@ bool server_timer_handler_vtable_accepts_third_party_slot2_hooks_and_rejects_inv
     // 2. Third-party ASI hook on vtable[2] (e.g. AbyssFortuneProbe.asi outside CrimsonDesert.exe) still passes.
     CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize));
     CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, kThirdPartyAsiSlot2Va, 3u, kModBase, kImgSize));
+    // /GR- in-module vtable with null RTTI locator still passes.
+    CHECK(nax::is_valid_server_timer_handler_vtable(kVtableVa, 0ULL, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize));
+    // Heap-cloned external vtable from a third-party ASI mod passes when slot0 or slot1 still points into game code.
+    constexpr uintptr_t kCodeBase = kModBase + 0x1000ULL;
+    constexpr uint32_t kCodeSize = 0x057F5000u;
+    constexpr uintptr_t kHeapVtableVa = 0x000001A012345000ULL;
+    constexpr uintptr_t kInCodeSlot0 = kModBase + 0x02F01230ULL;
+    CHECK(nax::is_valid_server_timer_handler_vtable(
+        kHeapVtableVa, 0ULL, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize, kInCodeSlot0, 0ULL, kCodeBase, kCodeSize));
+    // External vtable with neither slot0 nor slot1 in game code is rejected.
+    CHECK(!nax::is_valid_server_timer_handler_vtable(
+        kHeapVtableVa, 0ULL, kThirdPartyAsiSlot2Va, 8u, kModBase, kImgSize, kThirdPartyAsiSlot2Va, 0ULL, kCodeBase, kCodeSize));
 
     // 3. Null slot 2, out-of-module vtable, out-of-module RTTI locator, or zero slots are rejected.
     CHECK(!nax::is_valid_server_timer_handler_vtable(kVtableVa, kRttiColVa, 0ULL, 8u, kModBase, kImgSize));

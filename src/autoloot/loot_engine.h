@@ -581,17 +581,21 @@ private:
 
 // Validates a TrocTr server timer handler vtable before cloning (0x080E) or
 // resolving the handler object for an AOB-verified engine timer callback (0x0804).
-// Third-party ASI mods (such as AbyssFortune) may hook vtable[2] (+0x10) to point
-// outside CrimsonDesert.exe; because Nax-AutoLoot replaces slot 2 on its cloned
-// 0x080E handler and invokes the AOB-verified 0x0804 function directly, slot 2
-// only needs to be non-null while the vtable and its RTTI locator remain in-module.
+// Third-party ASI mods (such as AbyssFortune) may hook vtable[2] (+0x10) or replace
+// the handler's vtable pointer with a heap-cloned vtable outside CrimsonDesert.exe;
+// accept both in-module engine vtables (with in-module or null /GR- RTTI) and
+// external cloned vtables whose unmodified slot0 or slot1 still points into the game's code section.
 bool is_valid_server_timer_handler_vtable(
     uintptr_t vtable_va,
     uintptr_t rtti_col_va,
     uintptr_t slot2_va,
     size_t required_slots,
     uintptr_t module_base,
-    uint32_t image_size) noexcept;
+    uint32_t image_size,
+    uintptr_t slot0_va = 0,
+    uintptr_t slot1_va = 0,
+    uintptr_t code_base = 0,
+    size_t code_size = 0) noexcept;
 
 struct NearbyLoveInterestGift {
     uint16_t item_idx = 0xFFFFu;

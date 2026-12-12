@@ -386,6 +386,46 @@ uintptr_t find_prologue_backwards(const SectionSpan& span, size_t from_offset, s
     }
 }
 
+bool is_readable_memory_range(uintptr_t va, size_t size) noexcept {
+    if (va == 0 || size == 0) {
+        return false;
+    }
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(reinterpret_cast<LPCVOID>(va), &mbi, sizeof(mbi)) == 0) {
+        return false;
+    }
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
+        return false;
+    }
+    const DWORD base_prot = mbi.Protect & 0xFFu;
+    const bool readable =
+        (base_prot == PAGE_READONLY || base_prot == PAGE_READWRITE || base_prot == PAGE_WRITECOPY ||
+         base_prot == PAGE_EXECUTE_READ || base_prot == PAGE_EXECUTE_READWRITE || base_prot == PAGE_EXECUTE_WRITECOPY);
+    if (!readable) {
+        return false;
+    }
+    const uintptr_t region_end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+    return va + size >= va && (va + size) <= region_end;
+}
+
+// Resolve enclosing function entry VA via Win64 .pdata (RtlLookupFunctionEntry), immune to third-party
+// inline detours (E9 / FF 25) patched onto the first bytes of a function prologue by other ASI mods.
+uintptr_t find_function_entry_pdata(uintptr_t inside_va, uintptr_t module_base, const SectionSpan& code) noexcept {
+    if (inside_va == 0 || module_base == 0 || !code.data || code.size == 0) {
+        return 0;
+    }
+    DWORD64 image_base = 0;
+    PRUNTIME_FUNCTION rf = RtlLookupFunctionEntry(static_cast<DWORD64>(inside_va), &image_base, nullptr);
+    if (!rf || static_cast<uintptr_t>(image_base) != module_base || rf->BeginAddress == 0u) {
+        return 0;
+    }
+    const uintptr_t entry_va = module_base + static_cast<uintptr_t>(rf->BeginAddress);
+    if (!is_in_span(entry_va, code) || entry_va > inside_va) {
+        return 0;
+    }
+    return entry_va;
+}
+
 // Probes actor_mgr+0x118 symmetrically with sibling ASI plugins (such as NaxQuestHelper.asi).
 // If we already hooked this exact tick_obj and its vtable has not reverted to vanilla .srdata,
 // we are still active in the chain (even if a sibling ASI chained after us) and must NOT re-hook.
@@ -3895,36 +3935,49 @@ bool seh_init_nax_server_handler(const ResolvedSymbols& syms) noexcept {
 
         const auto* real_vt = *reinterpret_cast<const uintptr_t* const*>(real_handler);
         const uintptr_t real_vt_va = reinterpret_cast<uintptr_t>(real_vt);
-        if (!real_vt || real_vt_va < sizeof(uintptr_t) ||
-            !is_in_module(real_vt_va - sizeof(uintptr_t), syms.module_base, syms.image_size) ||
-            !is_in_module(real_vt_va + kServerHandlerVtableSlots * sizeof(uintptr_t) - 1, syms.module_base, syms.image_size) ||
-            !is_valid_server_timer_handler_vtable(
-                real_vt_va, real_vt[-1], real_vt[2], kServerHandlerVtableSlots, syms.module_base, syms.image_size)) {
+        if (!real_vt || !is_readable_memory_range(real_vt_va, kServerHandlerVtableSlots * sizeof(uintptr_t))) {
+            return false;
+        }
+        uintptr_t real_rtti = 0;
+        if (real_vt_va >= sizeof(uintptr_t) &&
+            is_readable_memory_range(real_vt_va - sizeof(uintptr_t), sizeof(uintptr_t))) {
+            real_rtti = real_vt[-1];
+        }
+        if (!is_valid_server_timer_handler_vtable(
+                real_vt_va, real_rtti, real_vt[2], kServerHandlerVtableSlots,
+                syms.module_base, syms.image_size, real_vt[0], real_vt[1], syms.code_base, syms.code_size)) {
             return false;
         }
 
         // Also resolve official 0x0804 (TrocTrPushCharacterToInventoryOnceTimer) handler.
-        // Third-party ASI mods (such as AbyssFortune) may overwrite push_vt[2] with their own wrapper;
-        // verify the vtable and RTTI locator belong to CrimsonDesert.exe and invoke the AOB-verified engine function directly.
+        // Third-party ASI mods (such as AbyssFortune) may overwrite push_vt[2] or swap push_handler's
+        // vtable pointer to a heap-cloned vtable; verify via in-module OR code-section slot0/slot1 check
+        // and invoke the AOB/.pdata-verified engine function directly.
         if (syms.fn_server_push_char_timer != 0 &&
             is_in_range(syms.fn_server_push_char_timer, syms.code_base, syms.code_size)) {
             void* push_handler = find_handler(mgr, kOpcodePushCharOnceTimer, table_ver);
             if (push_handler) {
                 const auto* push_vt = *reinterpret_cast<const uintptr_t* const*>(push_handler);
                 const uintptr_t push_vt_va = reinterpret_cast<uintptr_t>(push_vt);
-                if (push_vt && push_vt_va >= sizeof(uintptr_t) &&
-                    is_in_module(push_vt_va - sizeof(uintptr_t), syms.module_base, syms.image_size) &&
-                    is_in_module(push_vt_va + 3 * sizeof(uintptr_t) - 1, syms.module_base, syms.image_size) &&
-                    is_valid_server_timer_handler_vtable(
-                        push_vt_va, push_vt[-1], push_vt[2], 3u, syms.module_base, syms.image_size)) {
-                    g_push_char_timer_fn.store(syms.fn_server_push_char_timer, std::memory_order_release);
-                    g_push_char_timer_handler.store(push_handler, std::memory_order_release);
+                if (push_vt && is_readable_memory_range(push_vt_va, 3u * sizeof(uintptr_t))) {
+                    uintptr_t push_rtti = 0;
+                    if (push_vt_va >= sizeof(uintptr_t) &&
+                        is_readable_memory_range(push_vt_va - sizeof(uintptr_t), sizeof(uintptr_t))) {
+                        push_rtti = push_vt[-1];
+                    }
+                    if (is_valid_server_timer_handler_vtable(
+                            push_vt_va, push_rtti, push_vt[2], 3u,
+                            syms.module_base, syms.image_size, push_vt[0], push_vt[1], syms.code_base, syms.code_size)) {
+                        g_push_char_timer_fn.store(syms.fn_server_push_char_timer, std::memory_order_release);
+                        g_push_char_timer_handler.store(push_handler, std::memory_order_release);
+                    }
                 }
             }
         }
 
-        // Preserve MSVC RTTI CompleteObjectLocator at vtable[-1] in storage slot [0].
-        g_nax_handler_vtable_storage[0] = real_vt[-1];
+        // Preserve MSVC RTTI CompleteObjectLocator at vtable[-1] only when it points inside CrimsonDesert.exe.
+        g_nax_handler_vtable_storage[0] =
+            is_in_module(real_rtti, syms.module_base, syms.image_size) ? real_rtti : 0u;
         std::memcpy(g_nax_handler_vtable_storage + 1, real_vt, kServerHandlerVtableSlots * sizeof(uintptr_t));
         g_nax_handler_vtable_storage[1 + 2] = reinterpret_cast<uintptr_t>(&nax_server_loot_callback); // slot +0x10
 
@@ -4150,7 +4203,10 @@ bool GameBridge::initialize(uintptr_t module_base) {
     const auto pat_dead_loot = parse_aob("B9 8C 0B 00 00 66 89 4D 90 88 45 92");
     if (find_aob_unique_readable(code.data, code.size, pat_dead_loot, off)) {
         const uint8_t prologue[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x18, 0x89, 0x54, 0x24, 0x10};
-        const uintptr_t fn_va = find_prologue_backwards(code, off, 0x200, prologue, sizeof(prologue));
+        uintptr_t fn_va = find_prologue_backwards(code, off, 0x200, prologue, sizeof(prologue));
+        if (!valid_fn(fn_va)) {
+            fn_va = find_function_entry_pdata(code.base_va + off, module_base, code);
+        }
         if (valid_fn(fn_va)) {
             syms_.fn_send_dead_body_loot = fn_va;
             Logger::instance().info("Resolved fn_send_dead_body_loot RVA=0x%llX",
@@ -4210,11 +4266,17 @@ bool GameBridge::initialize(uintptr_t module_base) {
             0x48, 0x89, 0x7C, 0x24, 0x20, 0x55, 0x41, 0x54, 0x41, 0x55,
             0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xD1
         };
-        const uintptr_t pickup_fn_va = find_prologue_backwards(code, off, 0x240, pickup_prologue, sizeof(pickup_prologue));
+        uintptr_t pickup_fn_va = find_prologue_backwards(code, off, 0x240, pickup_prologue, sizeof(pickup_prologue));
+        bool pickup_used_pdata = false;
+        if (!valid_fn(pickup_fn_va)) {
+            pickup_fn_va = find_function_entry_pdata(code.base_va + off, module_base, code);
+            pickup_used_pdata = valid_fn(pickup_fn_va);
+        }
         if (valid_fn(pickup_fn_va)) {
             syms_.fn_server_gimmick_pickup = pickup_fn_va;
-            Logger::instance().info("Resolved fn_server_gimmick_pickup RVA=0x%llX",
-                static_cast<unsigned long long>(pickup_fn_va - module_base));
+            Logger::instance().info("Resolved fn_server_gimmick_pickup RVA=0x%llX%s",
+                static_cast<unsigned long long>(pickup_fn_va - module_base),
+                pickup_used_pdata ? " (via .pdata; prologue hooked by another mod)" : "");
         } else {
             Logger::instance().warn("Failed to locate fn_server_gimmick_pickup prologue.");
         }
@@ -4363,11 +4425,17 @@ bool GameBridge::initialize(uintptr_t module_base) {
             0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10,
             0x48, 0x89, 0x7C, 0x24, 0x20, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x70
         };
-        const uintptr_t fn_timer_va = find_prologue_backwards(code, off, 0x30, timer_prologue, sizeof(timer_prologue));
+        uintptr_t fn_timer_va = find_prologue_backwards(code, off, 0x30, timer_prologue, sizeof(timer_prologue));
+        bool timer_used_pdata = false;
+        if (!valid_fn(fn_timer_va)) {
+            fn_timer_va = find_function_entry_pdata(code.base_va + off, module_base, code);
+            timer_used_pdata = valid_fn(fn_timer_va);
+        }
         if (valid_fn(fn_timer_va)) {
             syms_.fn_server_push_char_timer = fn_timer_va;
-            Logger::instance().info("Resolved fn_server_push_char_timer (0x0804) RVA=0x%llX",
-                static_cast<unsigned long long>(fn_timer_va - module_base));
+            Logger::instance().info("Resolved fn_server_push_char_timer (0x0804) RVA=0x%llX%s",
+                static_cast<unsigned long long>(fn_timer_va - module_base),
+                timer_used_pdata ? " (via .pdata; prologue hooked by another mod)" : "");
         } else {
             Logger::instance().warn("Failed to locate 0x0804 TrocTrPushCharacterToInventoryOnceTimer prologue.");
         }
