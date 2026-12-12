@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.7.9";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.7.9";
+inline constexpr const char* kAutoLootVersionA = "v1.8.0";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.8.0";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -80,6 +80,10 @@ struct AutoLootConfig {
 
     // Safety filters
     bool stop_when_inventory_full = true;
+    // Free inventory slots kept open when StopWhenInventoryFull=1 (0..20, default 2) so quest reward cutscenes never stall.
+    uint32_t inventory_free_slot_reserve = 2u;
+    // Opt-in (default OFF): clear and hide Crimson Desert's in-game ItemLog loot popup queue while playing.
+    bool suppress_loot_notifications = false;
     bool allow_stealing = false;
     bool require_pickup_interaction_for_gatherables = false;
 

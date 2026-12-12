@@ -99,6 +99,11 @@ struct ResolvedSymbols {
     // LocalizationManager (0x730A0E8) for resolving localized UI display names of NPCs and gift items
     void** g_l10n_mgr = nullptr;
 
+    // UIGamePlayControlRootItemLog (ItemLogView) notification queue suppression (opt-in SuppressLootNotifications=1)
+    void** g_ui_event_root = nullptr;
+    uintptr_t fn_item_log_clear_thunk = 0;
+    uintptr_t item_log_vtable = 0;
+
     bool can_scan_world() const noexcept {
         return g_game_client != nullptr && g_client_net != nullptr;
     }
@@ -207,6 +212,12 @@ struct ResolvedSymbols {
                can_filter_rarity() &&
                fn_client_request_learn_knowledge != 0;
     }
+
+    bool can_suppress_loot_notifications() const noexcept {
+        return g_ui_event_root != nullptr &&
+               fn_item_log_clear_thunk != 0 &&
+               item_log_vtable != 0;
+    }
 };
 
 struct ReadDocSweepSummary {
@@ -289,6 +300,9 @@ public:
 
     // Scan Main Inventory (bagType == 1) on the simulation thread and learn unread knowledge from books, papers, notes, and recipes.
     ReadDocSweepSummary run_read_doc_sweep(const AutoLootConfig& cfg, ReadDocScheduler& read_scheduler, uint64_t now_ms);
+
+    // Clear and hide Crimson Desert's in-game ItemLog loot popup queue when SuppressLootNotifications=1.
+    bool suppress_loot_notifications_tick() noexcept;
 
     // Update post-load world readiness timer (and reset in-flight state on loading screens) regardless of toggles.
     bool update_world_readiness(uint64_t now_ms, bool& out_world_ready, InventoryCapacity& out_inv) noexcept;

@@ -160,6 +160,8 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoLoot", "ToggleDroppedItemsOnly", nullptr, NAX_ARR_FIELD(toggle_labels, 13)},
     {"AutoLoot", "ToggleUnminedOreVeins", nullptr, NAX_ARR_FIELD(toggle_labels, 14)},
     {"AutoLoot", "ToggleAllowStealing", nullptr, NAX_ARR_FIELD(toggle_labels, 15)},
+    {"AutoLoot", "ToggleSuppressLootNotifications", nullptr, NAX_STR_FIELD(toggle_suppress_loot_notif)},
+    {"AutoLoot", "InvReserveFmt", "Placeholders: {slots}", NAX_STR_FIELD(inv_reserve_fmt)},
     {"AutoLoot", "SecMinRarity", nullptr, NAX_STR_FIELD(sec_min_rarity)},
     {"AutoLoot", "RarityAll", nullptr, NAX_ARR_FIELD(rarity_names, 0)},
     {"AutoLoot", "RarityUncommon", nullptr, NAX_ARR_FIELD(rarity_names, 1)},
@@ -361,6 +363,8 @@ LanguagePack make_builtin_english_pack() {
         L"Extract Unmined Ore Veins (No Pickaxe)",
         L"Allow Stealing (Town / Owned Items)",
     };
+    s.toggle_suppress_loot_notif = L"Hide Loot Popups";
+    s.inv_reserve_fmt = L"Keep Free: {slots}";
     s.sec_min_rarity = L"MINIMUM LOOT RARITY";
     s.rarity_names = {L"All", L"Uncommon", L"Rare", L"Epic", L"Legendary", L"Mythic"};
     s.rarity_hint = L"Applies to ground loot, furniture, critters, birds, and fish.";
@@ -496,6 +500,8 @@ LanguagePack make_builtin_german_pack() {
         L"Unabgebaute Erzadern extrahieren",
         L"Diebstahl erlauben (Stadt / Besitz)",
     };
+    s.toggle_suppress_loot_notif = L"Beute-Popups ausblenden";
+    s.inv_reserve_fmt = L"Frei halten: {slots}";
     s.sec_min_rarity = L"MINDESTSELTENHEIT";
     s.rarity_names = {L"Alle", L"Ungewöhnlich", L"Selten", L"Episch", L"Legendär", L"Mythisch"};
     s.rarity_hint = L"Gilt für Bodenbeute, Möbel, Kleintiere, Vögel und Fische.";

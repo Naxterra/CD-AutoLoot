@@ -80,8 +80,8 @@ struct InventoryCapacity {
     uint16_t used_slots = 0;
     uint16_t max_slots = 0;
 
-    bool is_full() const noexcept {
-        return valid && max_slots > 0 && used_slots >= max_slots;
+    bool is_full(uint32_t reserve_slots = 0u) const noexcept {
+        return valid && max_slots > 0 && free_slots() <= reserve_slots;
     }
 
     uint32_t free_slots() const noexcept {

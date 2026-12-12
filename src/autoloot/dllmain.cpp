@@ -209,7 +209,7 @@ void record_confirmed_sell_feedback(const nax::SellSweepSummary& sell) {
     bool wr = false;
     nax::InventoryCapacity inv{};
     g_bridge.probe_world_and_inventory(wr, inv);
-    publish_overlay_status(wr, inv.is_full(), inv);
+    publish_overlay_status(wr, g_cfg.stop_when_inventory_full && inv.is_full(g_cfg.inventory_free_slot_reserve), inv);
 }
 
 void perform_sell_sweep(bool forced_manual, uint64_t now_ms) {
@@ -245,7 +245,7 @@ void perform_use_box_sweep(uint64_t now_ms) {
         bool wr = false;
         nax::InventoryCapacity inv{};
         g_bridge.probe_world_and_inventory(wr, inv);
-        publish_overlay_status(wr, inv.is_full(), inv);
+        publish_overlay_status(wr, g_cfg.stop_when_inventory_full && inv.is_full(g_cfg.inventory_free_slot_reserve), inv);
     }
 }
 
@@ -276,7 +276,7 @@ void perform_sweep(bool forced_manual, uint64_t now_ms) {
         // Always update world readiness timer and reset in-flight state across loading screens even when Auto-Loot is off.
         g_bridge.update_world_readiness(now_ms, wr, inv);
         if (g_overlay.is_visible()) {
-            publish_overlay_status(wr, inv.is_full(), inv);
+            publish_overlay_status(wr, g_cfg.stop_when_inventory_full && inv.is_full(g_cfg.inventory_free_slot_reserve), inv);
         }
         return;
     }
@@ -474,6 +474,10 @@ void __fastcall nax_simulation_tick_hook(void* self, uint8_t active) {
     // Consume menu config updates and hotkeys BEFORE hot-reload checks so menu edits are never overwritten by stale mtimes.
     poll_hotkeys_and_overlay(now_ms);
     maybe_hot_reload_config(now_ms);
+
+    if (active != 0 && g_cfg.suppress_loot_notifications) {
+        g_bridge.suppress_loot_notifications_tick();
+    }
 
     if (active != 0 && (now_ms < g_last_sweep_ms || (now_ms - g_last_sweep_ms) >= g_cfg.scan_interval_ms)) {
         g_last_sweep_ms = now_ms;

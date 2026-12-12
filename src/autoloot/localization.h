@@ -25,6 +25,8 @@ struct UiStrings {
     std::wstring range_fmt;
     std::wstring sec_loot_types;
     std::array<std::wstring, 16> toggle_labels;
+    std::wstring toggle_suppress_loot_notif;
+    std::wstring inv_reserve_fmt;
     std::wstring sec_min_rarity;
     std::array<std::wstring, 6> rarity_names;
     std::wstring rarity_hint;

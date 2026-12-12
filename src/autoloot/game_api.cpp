@@ -4843,6 +4843,37 @@ bool GameBridge::initialize(uintptr_t module_base) {
         Logger::instance().warn("ClientKnowledgeActorComponent::requestLearnKnowledgeList AOB did not resolve; Auto-Read Books & Papers will remain disabled.");
     }
 
+    // 25. UIGamePlayControlRootItemLog (ItemLogView) constructor registration for opt-in SuppressLootNotifications=1.
+    const auto pat_item_log_reg = parse_aob(
+        "48 8B 05 ?? ?? ?? ?? 48 8B 98 B0 00 00 00 48 8B 8B 00 02 00 00 48 83 C1 40 48 89 7C 24 20 48 8D 05 ?? ?? ?? ?? 48 89 44 24 28");
+    if (find_aob_unique_readable(code.data, code.size, pat_item_log_reg, off)) {
+        static constexpr uint8_t op_mov_rax[3] = {0x48, 0x8B, 0x05};
+        static constexpr uint8_t op_lea_rax[3] = {0x48, 0x8D, 0x05};
+        uintptr_t ui_root_va = 0;
+        uintptr_t clear_thunk_va = 0;
+        uintptr_t vtable_va = 0;
+        if (off >= 0x84u && off + 42u <= code.size &&
+            seh_resolve_rip_checked(code.data + off, code.base_va + off, op_mov_rax, sizeof(op_mov_rax), 3, 7, ui_root_va) &&
+            seh_resolve_rip_checked(code.data + off + 30u, code.base_va + off + 30u, op_lea_rax, sizeof(op_lea_rax), 3, 7, clear_thunk_va) &&
+            seh_resolve_rip_checked(code.data + off - 0x84u, code.base_va + off - 0x84u, op_lea_rax, sizeof(op_lea_rax), 3, 7, vtable_va) &&
+            code.data[off - 0x84u + 7u] == 0x48u && code.data[off - 0x84u + 8u] == 0x89u && code.data[off - 0x84u + 9u] == 0x07u &&
+            is_in_module(ui_root_va, module_base, syms_.image_size) &&
+            valid_fn(clear_thunk_va) &&
+            is_in_module(vtable_va, module_base, syms_.image_size) &&
+            is_in_module(vtable_va + 18u * sizeof(uintptr_t) - 1u, module_base, syms_.image_size)) {
+            syms_.g_ui_event_root = reinterpret_cast<void**>(ui_root_va);
+            syms_.fn_item_log_clear_thunk = clear_thunk_va;
+            syms_.item_log_vtable = vtable_va;
+            Logger::instance().info("Resolved UIGamePlayControlRootItemLog uiRoot=0x%llX clearThunk=0x%llX vtable=0x%llX",
+                static_cast<unsigned long long>(ui_root_va - module_base),
+                static_cast<unsigned long long>(clear_thunk_va - module_base),
+                static_cast<unsigned long long>(vtable_va - module_base));
+        }
+    }
+    if (!syms_.can_suppress_loot_notifications()) {
+        Logger::instance().warn("UIGamePlayControlRootItemLog AOB did not resolve; SuppressLootNotifications will remain disabled.");
+    }
+
     g_server_syms = syms_;
     g_general_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
     g_camp_store_key.store(kUnresolvedGeneralStore, std::memory_order_release);
@@ -6277,7 +6308,7 @@ UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseB
     if (should_pause_loot_for_ui_phase(world.ui_phase)) {
         return summary;
     }
-    if (cfg.stop_when_inventory_full && world.inventory.is_full()) {
+    if (cfg.stop_when_inventory_full && world.inventory.is_full(cfg.inventory_free_slot_reserve)) {
         return summary;
     }
 
@@ -6338,7 +6369,21 @@ UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseB
         candidates.push_back(cand);
     }
 
-    const auto planned = use_scheduler.select_uses(candidates, cfg, now_ms, 4u, 2000u);
+    uint32_t max_uses_per_tick = 4u;
+    if (cfg.stop_when_inventory_full && world.inventory.valid && world.inventory.max_slots > 0u) {
+        const uint32_t free_slots = world.inventory.free_slots();
+        const uint32_t usable_free = (free_slots > cfg.inventory_free_slot_reserve)
+            ? (free_slots - cfg.inventory_free_slot_reserve)
+            : 0u;
+        if (usable_free == 0u) {
+            return summary;
+        }
+        if (usable_free < max_uses_per_tick) {
+            max_uses_per_tick = usable_free;
+        }
+    }
+
+    const auto planned = use_scheduler.select_uses(candidates, cfg, now_ms, max_uses_per_tick, 2000u);
     for (const auto& act : planned) {
         const uint8_t flags =
             (act.open_all ? kServerUseBoxFlagOpenAll : 0u) |
@@ -6474,7 +6519,71 @@ bool seh_invoke_request_learn_knowledge(
     }
 }
 
+using FnItemLogClearThunk = void(__fastcall*)(void* item_log, void* unused_event, uint8_t do_clear);
+using FnItemLogUpdateVis = void(__fastcall*)(void* item_log);
+
+bool seh_clear_item_log_notifications(const ResolvedSymbols& syms) noexcept {
+    __try {
+        if (!syms.can_suppress_loot_notifications()) {
+            return false;
+        }
+        const auto* ui_root = reinterpret_cast<const uint8_t*>(*syms.g_ui_event_root);
+        if (!ui_root) {
+            return false;
+        }
+        const auto* evt_mgr = *reinterpret_cast<const uint8_t* const*>(ui_root + 0xB0);
+        if (!evt_mgr) {
+            return false;
+        }
+        const auto* evt_entry = *reinterpret_cast<const uint8_t* const*>(evt_mgr + 0x200);
+        if (!evt_entry) {
+            return false;
+        }
+        const uint8_t* arr = evt_entry + 0x40;
+        const auto* data = *reinterpret_cast<const uint8_t* const*>(arr + 0x00);
+        const uint32_t count = *reinterpret_cast<const uint32_t*>(arr + 0x08);
+        if (!data || count == 0u || count > 128u) {
+            return false;
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint8_t* slot = data + static_cast<size_t>(i) * 0x20u;
+            void* inst = *reinterpret_cast<void* const*>(slot + 0x00);
+            const uintptr_t cb = *reinterpret_cast<const uintptr_t*>(slot + 0x08);
+            if (cb != syms.fn_item_log_clear_thunk || !inst) {
+                continue;
+            }
+            const uintptr_t vt = *reinterpret_cast<const uintptr_t*>(inst);
+            if (vt != syms.item_log_vtable) {
+                continue;
+            }
+            const auto* log_bytes = reinterpret_cast<const uint8_t*>(inst);
+            const uint32_t queued = *reinterpret_cast<const uint32_t*>(log_bytes + 0x160);
+            const uint8_t showing = log_bytes[0x1D0];
+            if (queued > 0u || showing != 0u) {
+                auto fn_clear = reinterpret_cast<FnItemLogClearThunk>(syms.fn_item_log_clear_thunk);
+                fn_clear(inst, nullptr, 1u);
+                const uintptr_t update_vis_va = *reinterpret_cast<const uintptr_t*>(vt + 17u * sizeof(uintptr_t));
+                if (is_in_range(update_vis_va, syms.code_base, syms.code_size)) {
+                    reinterpret_cast<FnItemLogUpdateVis>(update_vis_va)(inst);
+                }
+                return true;
+            }
+            return false;
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 } // namespace
+
+bool GameBridge::suppress_loot_notifications_tick() noexcept {
+    if (!syms_.can_suppress_loot_notifications() || !has_valid_engine_tls()) {
+        return false;
+    }
+    return seh_clear_item_log_notifications(syms_);
+}
 
 ReadDocSweepSummary GameBridge::run_read_doc_sweep(const AutoLootConfig& cfg, ReadDocScheduler& read_scheduler, uint64_t now_ms) {
     ReadDocSweepSummary summary{};
@@ -6801,16 +6910,25 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
         return summary;
     }
 
-    // Enforce StopWhenInventoryFull and clamp per-tick dispatches to remaining free slots minus unconfirmed in-flight tasks.
+    // Enforce StopWhenInventoryFull (plus InventoryFreeSlotReserve) and clamp per-tick dispatches to usable free slots minus in-flight tasks.
     const uint32_t loot_budget = compute_effective_loot_budget(cfg, world.inventory, in_flight_dispatches_);
     if (loot_budget == 0u) {
-        summary.paused_inventory_full = world.inventory.is_full();
-        if (world.inventory.is_full() && !logged_inventory_full_) {
+        const bool inv_paused = cfg.stop_when_inventory_full && world.inventory.is_full(cfg.inventory_free_slot_reserve);
+        summary.paused_inventory_full = inv_paused;
+        if (inv_paused && !logged_inventory_full_) {
             logged_inventory_full_ = true;
-            Logger::instance().info(
-                "Inventory full (%u/%u slots); auto-looting paused until inventory space is available.",
-                static_cast<unsigned>(world.inventory.used_slots),
-                static_cast<unsigned>(world.inventory.max_slots));
+            if (cfg.inventory_free_slot_reserve > 0u) {
+                Logger::instance().info(
+                    "Inventory at free-slot reserve (%u/%u slots, keeping %u free); auto-looting paused until inventory space is available.",
+                    static_cast<unsigned>(world.inventory.used_slots),
+                    static_cast<unsigned>(world.inventory.max_slots),
+                    cfg.inventory_free_slot_reserve);
+            } else {
+                Logger::instance().info(
+                    "Inventory full (%u/%u slots); auto-looting paused until inventory space is available.",
+                    static_cast<unsigned>(world.inventory.used_slots),
+                    static_cast<unsigned>(world.inventory.max_slots));
+            }
         }
         return summary;
     }

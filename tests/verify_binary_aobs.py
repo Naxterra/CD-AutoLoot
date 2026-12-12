@@ -599,6 +599,30 @@ def run_all(exe_path: str) -> int:
         )
         assert_in_code(cva + off, "fn_client_request_learn_knowledge")
 
+    def test_item_log_notification_suppression_aob_resolves_uniquely():
+        off = find_unique(
+            code,
+            cva,
+            "48 8B 05 ?? ?? ?? ?? 48 8B 98 B0 00 00 00 48 8B 8B 00 02 00 00 48 83 C1 40 48 89 7C 24 20 48 8D 05 ?? ?? ?? ?? 48 89 44 24 28",
+        )
+        assert off >= 0x84
+        assert_writable(rip_rel(code, cva, off, 3, 7), "g_ui_event_root")
+        assert_in_code(rip_rel(code, cva, off + 30, 3, 7), "fn_item_log_clear_thunk")
+        assert code[off - 0x84 : off - 0x84 + 3] == b"\x48\x8D\x05"
+        assert code[off - 0x84 + 7 : off - 0x84 + 10] == b"\x48\x89\x07"
+        vt_rva = rip_rel(code, cva, off - 0x84, 3, 7)
+        assert_in_module(vt_rva, "item_log_vtable")
+        vt_off = None
+        for _, va, vs, rp, rs, _ in secs:
+            if va <= vt_rva < va + max(vs, rs) and (vt_rva - va) < rs:
+                vt_off = rp + (vt_rva - va)
+                break
+        assert vt_off is not None, f"item_log_vtable not mapped in PE sections: 0x{vt_rva:X}"
+        with open(exe_path, "rb") as fh:
+            fh.seek(vt_off + 17 * 8)
+            update_vis_va = struct.unpack("<Q", fh.read(8))[0]
+        assert_in_code(update_vis_va - 0x140000000, "item_log_update_vis")
+
     check("game_client_and_radius_aobs_resolve_uniquely", test_game_client_and_radius)
     check("dead_body_loot_and_client_net_aobs_resolve_uniquely", test_dead_body_loot_and_client_net)
     check("pickup_timer_0x80e_and_gimmick_static_info_aobs_resolve_uniquely", test_pickup_timer_0x80e_and_gimmick_static_info)
@@ -614,6 +638,7 @@ def run_all(exe_path: str) -> int:
     check("dead_body_has_lootable_drop_and_sub_item_offsets_verified", test_dead_body_has_lootable_drop_and_sub_item_offsets_verified)
     check("quest_condition_and_dropset_aobs_resolve_uniquely", test_quest_condition_and_dropset_aobs_resolve_uniquely)
     check("client_request_learn_knowledge_aob_resolves_uniquely", test_client_request_learn_knowledge_aob_resolves_uniquely)
+    check("item_log_notification_suppression_aob_resolves_uniquely", test_item_log_notification_suppression_aob_resolves_uniquely)
     check("server_actor_manager_and_zero_code_patch_invariant", test_server_actor_manager_and_no_code_patching_calls)
     check("winmm_proxy_exports_match_system32_and_use_static_crt", test_winmm_proxy_exports_and_static_crt)
     check("winmm_proxy_lazy_forwards_and_unloads_without_crash", test_winmm_proxy_lazy_forwards_and_unloads_without_crash)

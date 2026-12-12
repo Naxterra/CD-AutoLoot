@@ -522,6 +522,10 @@ void clamp_config(AutoLootConfig& cfg) noexcept {
 
     cfg.sell_interval_ms = std::clamp(cfg.sell_interval_ms, 250u, 10000u);
     cfg.max_sells_per_tick = std::clamp(cfg.max_sells_per_tick, 1u, 16u);
+    if (cfg.inventory_free_slot_reserve > 20u) {
+        cfg.inventory_free_slot_reserve = 20u;
+    }
+
     if (cfg.sell_default_below_rarity > kMaxSellBelowValue) {
         cfg.sell_default_below_rarity = kSellBelowOff;
     }
@@ -679,6 +683,11 @@ AutoLootConfig parse_config_text(std::string_view text) {
         }
         else if (key == "minrarity") cfg.min_rarity = parse_rarity(val, cfg.min_rarity);
         else if (key == "stopwheninventoryfull") cfg.stop_when_inventory_full = parse_bool(val, cfg.stop_when_inventory_full);
+        else if (key == "inventoryfreeslotreserve" || key == "freeslotreserve") {
+            cfg.inventory_free_slot_reserve = parse_u32(val, cfg.inventory_free_slot_reserve);
+        } else if (key == "suppresslootnotifications") {
+            cfg.suppress_loot_notifications = parse_bool(val, cfg.suppress_loot_notifications);
+        }
         else if (key == "allowstealing") cfg.allow_stealing = parse_bool(val, cfg.allow_stealing);
         else if (key == "requirepickupinteractionforgatherables") {
             cfg.require_pickup_interaction_for_gatherables =
@@ -835,6 +844,10 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "[Safety]\n"
         << "; Keep 1 to pause auto-looting when the main inventory reaches its slot limit.\n"
         << "StopWhenInventoryFull=" << (clamped.stop_when_inventory_full ? 1 : 0) << "\n"
+        << "; Number of free inventory slots kept open when StopWhenInventoryFull=1 (0 to 20, default 2) so quest rewards never stall cutscenes.\n"
+        << "InventoryFreeSlotReserve=" << clamped.inventory_free_slot_reserve << "\n"
+        << "; Opt-in (default 0): suppress and clear the in-game ItemLog loot notification popups.\n"
+        << "SuppressLootNotifications=" << (clamped.suppress_loot_notifications ? 1 : 0) << "\n"
         << "; Keep 0 to skip stealable town/NPC items and prevent accidental crimes.\n"
         << "AllowStealing=" << (clamped.allow_stealing ? 1 : 0) << "\n"
         << "; Legacy option kept for compatibility. Gatherables and ground items now always require a verified pickup interaction.\n"

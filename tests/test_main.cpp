@@ -514,6 +514,7 @@ bool inventory_full_guard_pauses_when_full_and_clamps_budget_to_free_slots(const
     nax::AutoLootConfig cfg{};
     cfg.max_loots_per_tick = 8;
     cfg.stop_when_inventory_full = true;
+    cfg.inventory_free_slot_reserve = 0u;
 
     // Full or over-full main inventory returns 0 budget (auto-loot paused).
     CHECK(nax::compute_effective_loot_budget(cfg, nax::InventoryCapacity{true, 56, 56}) == 0u);
@@ -531,6 +532,39 @@ bool inventory_full_guard_pauses_when_full_and_clamps_budget_to_free_slots(const
     // Disabling StopWhenInventoryFull restores full configured budget even when full.
     cfg.stop_when_inventory_full = false;
     CHECK(nax::compute_effective_loot_budget(cfg, nax::InventoryCapacity{true, 56, 56}) == 8u);
+    return true;
+}
+
+bool inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip(const char* current_test_name) {
+    // Default config keeps 2 free slots open for quest rewards and defaults SuppressLootNotifications to OFF.
+    const nax::AutoLootConfig def{};
+    CHECK(def.stop_when_inventory_full);
+    CHECK(def.inventory_free_slot_reserve == 2u);
+    CHECK(!def.suppress_loot_notifications);
+
+    // Reserve of 2 pauses when 2 or fewer free slots remain and clamps budget to (free_slots - reserve - in_flight).
+    const nax::InventoryCapacity inv_two_free{true, 54, 56};
+    const nax::InventoryCapacity inv_four_free{true, 52, 56};
+    CHECK(inv_two_free.is_full(2u));
+    CHECK(!inv_four_free.is_full(2u));
+    CHECK(nax::compute_effective_loot_budget(def, inv_two_free) == 0u);
+    CHECK(nax::compute_effective_loot_budget(def, inv_four_free) == 2u);
+    CHECK(nax::compute_effective_loot_budget(def, inv_four_free, 1u) == 1u);
+    CHECK(nax::compute_effective_loot_budget(def, inv_four_free, 2u) == 0u);
+
+    // Out-of-range reserve clamps to 20, and both keys round-trip cleanly through INI serialization.
+    const nax::AutoLootConfig clamped = nax::parse_config_text(
+        "[Safety]\nInventoryFreeSlotReserve=99\nSuppressLootNotifications=1\n");
+    CHECK(clamped.inventory_free_slot_reserve == 20u);
+    CHECK(clamped.suppress_loot_notifications);
+
+    nax::AutoLootConfig custom{};
+    custom.inventory_free_slot_reserve = 5u;
+    custom.suppress_loot_notifications = true;
+    const std::string ini = nax::build_default_config_ini(custom);
+    const nax::AutoLootConfig reloaded = nax::parse_config_text(ini);
+    CHECK(reloaded.inventory_free_slot_reserve == 5u);
+    CHECK(reloaded.suppress_loot_notifications);
     return true;
 }
 
@@ -3106,6 +3140,7 @@ int main(int argc, char** argv) {
     run_test("love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly", love_interest_gift_guide_sorts_deduplicates_and_localizes_cleanly);
     run_test("auto_read_documents_filters_batches_retries_and_round_trips", auto_read_documents_filters_batches_retries_and_round_trips);
     run_test("detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked", detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked);
+    run_test("inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip", inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

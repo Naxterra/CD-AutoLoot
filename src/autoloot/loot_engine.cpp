@@ -1208,10 +1208,15 @@ uint32_t compute_effective_loot_budget(const AutoLootConfig& cfg, const Inventor
         return cfg.max_loots_per_tick;
     }
     const uint32_t free_slots = inv.free_slots();
-    if (free_slots <= in_flight_dispatches) {
+    const uint32_t reserve = cfg.inventory_free_slot_reserve;
+    if (free_slots <= reserve) {
         return 0u;
     }
-    const uint32_t remaining = free_slots - in_flight_dispatches;
+    const uint32_t usable_free = free_slots - reserve;
+    if (usable_free <= in_flight_dispatches) {
+        return 0u;
+    }
+    const uint32_t remaining = usable_free - in_flight_dispatches;
     return (remaining < cfg.max_loots_per_tick) ? remaining : cfg.max_loots_per_tick;
 }
 
