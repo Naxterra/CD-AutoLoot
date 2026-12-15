@@ -5362,12 +5362,7 @@ bool GameBridge::probe_nearby_love_interest_guide(const AutoLootConfig& cfg, Nea
 
     // Count owned copies of items in Main Inventory (bagType == 1).
     std::unordered_map<uint16_t, uint32_t> owned_counts;
-    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
-        sell_scan_slots_.resize(kMaxSaneInventorySlots);
-        sell_scan_keys_.resize(kMaxSaneInventorySlots);
-        sell_scan_counts_.resize(kMaxSaneInventorySlots);
-        sell_scan_locked_.resize(kMaxSaneInventorySlots);
-    }
+    ensure_sell_scan_buffers();
     size_t occupied_count = 0;
     uint32_t scanned_slots = 0;
     if (seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
@@ -6112,13 +6107,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
 
     summary.world_ready = true;
 
-    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
-        sell_scan_slots_.resize(kMaxSaneInventorySlots);
-        sell_scan_keys_.resize(kMaxSaneInventorySlots);
-        sell_scan_counts_.resize(kMaxSaneInventorySlots);
-        sell_scan_locked_.resize(kMaxSaneInventorySlots);
-        sell_scan_refinements_.resize(kMaxSaneInventorySlots);
-    }
+    ensure_sell_scan_buffers();
     g_server_sell_equip_below_refinement.store(cfg.sell_equipment_below_refinement, std::memory_order_release);
     size_t occupied_count = 0;
     uint32_t scanned_slots = 0;
@@ -6437,12 +6426,7 @@ UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseB
         build_bird_item_cache_once();
     }
 
-    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
-        sell_scan_slots_.resize(kMaxSaneInventorySlots);
-        sell_scan_keys_.resize(kMaxSaneInventorySlots);
-        sell_scan_counts_.resize(kMaxSaneInventorySlots);
-        sell_scan_locked_.resize(kMaxSaneInventorySlots);
-    }
+    ensure_sell_scan_buffers();
     size_t occupied_count = 0;
     uint32_t scanned_slots = 0;
     bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
@@ -6746,12 +6730,7 @@ ReadDocSweepSummary GameBridge::run_read_doc_sweep(const AutoLootConfig& cfg, Re
         return summary;
     }
 
-    if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
-        sell_scan_slots_.resize(kMaxSaneInventorySlots);
-        sell_scan_keys_.resize(kMaxSaneInventorySlots);
-        sell_scan_counts_.resize(kMaxSaneInventorySlots);
-        sell_scan_locked_.resize(kMaxSaneInventorySlots);
-    }
+    ensure_sell_scan_buffers();
     std::vector<ReadDocCandidate> docs;
     uint16_t overflow_kn_buf[kMaxSaneInspectPages + 1u]{};
 
@@ -7094,12 +7073,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
         released_tracker_epoch_ = world_epoch_;
     }
     if (effective_cfg.protect_released_creatures && any_critter_category_enabled && syms_.can_filter_rarity()) {
-        if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
-            sell_scan_slots_.resize(kMaxSaneInventorySlots);
-            sell_scan_keys_.resize(kMaxSaneInventorySlots);
-            sell_scan_counts_.resize(kMaxSaneInventorySlots);
-            sell_scan_locked_.resize(kMaxSaneInventorySlots);
-        }
+        ensure_sell_scan_buffers();
         size_t occupied_count = 0;
         uint32_t scanned_slots = 0;
         bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());

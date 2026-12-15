@@ -407,6 +407,14 @@ private:
     std::vector<int64_t> sell_scan_counts_;
     std::vector<uint8_t> sell_scan_locked_;
     std::vector<uint16_t> sell_scan_refinements_;
+    void ensure_sell_scan_buffers() {
+        constexpr size_t kCap = 2048u;
+        if (sell_scan_slots_.size() < kCap) sell_scan_slots_.resize(kCap);
+        if (sell_scan_keys_.size() < kCap) sell_scan_keys_.resize(kCap);
+        if (sell_scan_counts_.size() < kCap) sell_scan_counts_.resize(kCap);
+        if (sell_scan_locked_.size() < kCap) sell_scan_locked_.resize(kCap);
+        if (sell_scan_refinements_.size() < kCap) sell_scan_refinements_.resize(kCap);
+    }
     // Static read-only GimmickStaticInfo cache keyed by gimmick_key to eliminate per-tick engine hash lookups.
     std::unordered_map<uint16_t, GimmickStaticCacheEntry> gimmick_static_cache_;
     // Static read-only CharacterStaticInfo critter cache keyed by character_key (+0x70 pushItemKey, +0x74 TribeInfo::_isBird).
