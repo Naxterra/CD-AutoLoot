@@ -186,6 +186,8 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoSell", "SellProtectCamp", nullptr, NAX_STR_FIELD(sell_protect_camp)},
     {"AutoSell", "SellProtectRomanceGifts", nullptr, NAX_STR_FIELD(sell_protect_romance_gifts)},
     {"AutoSell", "SellKeepBestEquip", nullptr, NAX_STR_FIELD(sell_keep_best_equip)},
+    {"AutoSell", "SellEquipRefAny", nullptr, NAX_STR_FIELD(sell_equip_ref_any)},
+    {"AutoSell", "SellEquipRefFmt", "Placeholders: {level}", NAX_STR_FIELD(sell_equip_ref_fmt)},
     {"AutoSell", "SellAutoReadDocuments", nullptr, NAX_STR_FIELD(sell_auto_read_documents)},
     {"AutoSell", "SellLearnedPapers", nullptr, NAX_STR_FIELD(sell_learned_papers)},
     {"AutoSell", "SecDefaultSell", nullptr, NAX_STR_FIELD(sec_default_sell)},
@@ -386,7 +388,9 @@ LanguagePack make_builtin_english_pack() {
     s.sell_protect_quest = L"Protect Active Quest Items & Materials";
     s.sell_protect_camp = L"Protect Camp-Donatable Items (Money, Food, Wood, Stone, Gear)";
     s.sell_protect_romance_gifts = L"Protect Romance Gift Items (Witches & Love Interests)";
-    s.sell_keep_best_equip = L"Keep Best Gear per Type (Spear, Bow, etc.)";
+    s.sell_keep_best_equip = L"Keep Best Gear / Type";
+    s.sell_equip_ref_any = L"Equip Ref: Any";
+    s.sell_equip_ref_fmt = L"Equip Ref: < +{level}";
     s.sell_auto_read_documents = L"Auto-Read Books & Papers";
     s.sell_learned_papers = L"Sell Learned Books & Papers";
     s.sec_default_sell = L"DEFAULT SELL THRESHOLD";
@@ -527,7 +531,9 @@ LanguagePack make_builtin_german_pack() {
     s.sell_protect_quest = L"Gegenstände für aktive Quests schützen";
     s.sell_protect_camp = L"Lager-Spendengegenstände schützen (Geld, Nahrung, Holz, Stein)";
     s.sell_protect_romance_gifts = L"Liebesgeschenke schützen (Hexen & Heiratskandidaten)";
-    s.sell_keep_best_equip = L"Beste Ausrüstung je Typ behalten";
+    s.sell_keep_best_equip = L"Beste Ausrüstung / Typ";
+    s.sell_equip_ref_any = L"Ausr.-Stufe: Alle";
+    s.sell_equip_ref_fmt = L"Ausr.-Stufe: < +{level}";
     s.sell_auto_read_documents = L"Bücher & Papiere auto-lesen";
     s.sell_learned_papers = L"Gelernte Papiere verkaufen";
     s.sec_default_sell = L"STANDARDREGEL FÜR DEN VERKAUF";

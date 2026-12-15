@@ -149,6 +149,8 @@ enum ControlId : int {
     kIdToggleKeepBestEquip = 505,
     kIdToggleSellLearnedPapers = 506,
     kIdToggleAutoReadDocuments = 507,
+    kIdSellEquipRefPrev = 508,
+    kIdSellEquipRefNext = 509,
     kIdSellDefaultPrev = 510,
     kIdSellDefaultNext = 511,
     kIdSellDefaultRow = 512,
@@ -196,6 +198,9 @@ struct LayoutRects {
     RECT sell_protect_camp_toggle{};
     RECT sell_protect_romance_toggle{};
     RECT sell_keep_best_equip_toggle{};
+    RECT sell_equip_ref_row{};
+    RECT sell_equip_ref_prev{};
+    RECT sell_equip_ref_next{};
     RECT sell_auto_read_docs_toggle{};
     RECT sell_learned_papers_toggle{};
     RECT sell_default_row{};
@@ -321,11 +326,14 @@ LayoutRects compute_layout() noexcept {
     l.sell_protect_romance_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
     sy += 27;
 
-    l.sell_keep_best_equip_toggle = {kPadX, sy, kWinWidth - kPadX, sy + 24};
-    sy += 27;
-
     const int paper_col_gap = 8;
     const int paper_col_w = (kWinWidth - kPadX * 2 - paper_col_gap) / 2;
+    l.sell_keep_best_equip_toggle = {kPadX, sy, kPadX + paper_col_w, sy + 24};
+    l.sell_equip_ref_row = {kPadX + paper_col_w + paper_col_gap, sy, kWinWidth - kPadX, sy + 24};
+    l.sell_equip_ref_prev = {l.sell_equip_ref_row.right - 56, sy + 2, l.sell_equip_ref_row.right - 32, sy + 22};
+    l.sell_equip_ref_next = {l.sell_equip_ref_row.right - 28, sy + 2, l.sell_equip_ref_row.right - 4, sy + 22};
+    sy += 27;
+
     l.sell_auto_read_docs_toggle = {kPadX, sy, kPadX + paper_col_w, sy + 24};
     l.sell_learned_papers_toggle = {kPadX + paper_col_w + paper_col_gap, sy, kWinWidth - kPadX, sy + 24};
     sy += 40;
@@ -425,6 +433,8 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         if (pt_in_rect(l.sell_protect_camp_toggle, x, y)) return kIdToggleProtectCamp;
         if (pt_in_rect(l.sell_protect_romance_toggle, x, y)) return kIdToggleProtectRomanceGifts;
         if (pt_in_rect(l.sell_keep_best_equip_toggle, x, y)) return kIdToggleKeepBestEquip;
+        if (pt_in_rect(l.sell_equip_ref_prev, x, y)) return kIdSellEquipRefPrev;
+        if (pt_in_rect(l.sell_equip_ref_next, x, y)) return kIdSellEquipRefNext;
         if (pt_in_rect(l.sell_auto_read_docs_toggle, x, y)) return kIdToggleAutoReadDocuments;
         if (pt_in_rect(l.sell_learned_papers_toggle, x, y)) return kIdToggleSellLearnedPapers;
         if (pt_in_rect(l.sell_default_prev, x, y)) return kIdSellDefaultPrev;
@@ -1247,6 +1257,16 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
         } else if (id == kIdToggleKeepBestEquip) {
             cfg_.keep_best_equipment_per_type = !cfg_.keep_best_equipment_per_type;
             changed = true;
+        } else if (id == kIdSellEquipRefPrev) {
+            if (cfg_.sell_equipment_below_refinement > 0u) {
+                --cfg_.sell_equipment_below_refinement;
+                changed = true;
+            }
+        } else if (id == kIdSellEquipRefNext) {
+            if (cfg_.sell_equipment_below_refinement < 20u) {
+                ++cfg_.sell_equipment_below_refinement;
+                changed = true;
+            }
         } else if (id == kIdToggleAutoReadDocuments) {
             cfg_.auto_read_documents = !cfg_.auto_read_documents;
             changed = true;
@@ -1288,6 +1308,7 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
             cfg_.sell_learned_papers = false;
             cfg_.sell_default_below_rarity = kSellBelowOff;
             cfg_.sell_equipment_below_rarity = kSellRuleUseDefault;
+            cfg_.sell_equipment_below_refinement = 0u;
             cfg_.sell_edibles_below_rarity = kSellRuleUseDefault;
             cfg_.sell_materials_below_rarity = kSellRuleUseDefault;
             cfg_.sell_critters_below_rarity = kSellRuleUseDefault;
@@ -1866,7 +1887,7 @@ void OverlayMenu::paint(HWND hwnd) {
         SelectObject(mem_dc, font_small_);
         for (const auto& gr : guard_rows) {
             const bool hov = (hover_id_ == gr.id);
-            const bool compact_pair = (gr.id == kIdToggleAutoReadDocuments || gr.id == kIdToggleSellLearnedPapers);
+            const bool compact_pair = (gr.id == kIdToggleKeepBestEquip || gr.id == kIdToggleAutoReadDocuments || gr.id == kIdToggleSellLearnedPapers);
             const bool quest_unavail = (gr.id == kIdToggleProtectQuest && cfg.protect_active_quest_items && !st.quest_guard_supported);
             draw_round_box(mem_dc, gr.rc, hov ? kColCardHover : kColCard,
                 focus_row_ == gr.row_idx ? kColAccent : (quest_unavail ? kColWarn : (gr.on ? kColGreen : kColBorder)), 6);
@@ -1889,6 +1910,29 @@ void OverlayMenu::paint(HWND hwnd) {
                 RECT gknob{gkx, gpill.top + 2, gkx + 15, gpill.bottom - 2};
                 draw_round_box(mem_dc, gknob, kColText, kColText, 8);
             }
+        }
+
+        // Equipment Refinement filter stepper (0 = Any, 1..20 = sell only < +N; keep +N and up)
+        {
+            const bool active_ref = (cfg.sell_equipment_below_refinement > 0u);
+            draw_round_box(mem_dc, l.sell_equip_ref_row, kColCard, active_ref ? kColGreen : kColBorder, 6);
+            SelectObject(mem_dc, font_small_);
+            const std::wstring ref_lbl = active_ref
+                ? format_ui_template(tr.sell_equip_ref_fmt, {{L"level", std::to_wstring(cfg.sell_equipment_below_refinement)}})
+                : tr.sell_equip_ref_any;
+            RECT lbl_rc = l.sell_equip_ref_row;
+            lbl_rc.left += 9;
+            lbl_rc.right = l.sell_equip_ref_prev.left - 4;
+            SetTextColor(mem_dc, active_ref ? kColText : kColMuted);
+            DrawTextW(mem_dc, ref_lbl.c_str(), -1, &lbl_rc,
+                DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            draw_round_box(mem_dc, l.sell_equip_ref_prev,
+                hover_id_ == kIdSellEquipRefPrev ? kColCardHover : kColTrack, kColBorder, 4);
+            draw_round_box(mem_dc, l.sell_equip_ref_next,
+                hover_id_ == kIdSellEquipRefNext ? kColCardHover : kColTrack, kColBorder, 4);
+            SetTextColor(mem_dc, kColText);
+            DrawTextW(mem_dc, L"-", -1, const_cast<RECT*>(&l.sell_equip_ref_prev), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(mem_dc, L"+", -1, const_cast<RECT*>(&l.sell_equip_ref_next), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         }
 
         // Default rule row

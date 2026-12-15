@@ -526,6 +526,10 @@ void clamp_config(AutoLootConfig& cfg) noexcept {
         cfg.inventory_free_slot_reserve = 20u;
     }
 
+    if (cfg.sell_equipment_below_refinement > 20u) {
+        cfg.sell_equipment_below_refinement = 20u;
+    }
+
     if (cfg.sell_default_below_rarity > kMaxSellBelowValue) {
         cfg.sell_default_below_rarity = kSellBelowOff;
     }
@@ -713,6 +717,9 @@ AutoLootConfig parse_config_text(std::string_view text) {
             cfg.sell_default_below_rarity = parse_sell_rule(val, cfg.sell_default_below_rarity, false);
         } else if (key == "sellequipmentbelowrarity") {
             cfg.sell_equipment_below_rarity = parse_sell_rule(val, cfg.sell_equipment_below_rarity, true);
+        } else if (key == "sellequipmentbelowrefinement" || key == "sellequipmentmaxrefinement") {
+            const uint32_t parsed = parse_u32(val, cfg.sell_equipment_below_refinement);
+            cfg.sell_equipment_below_refinement = static_cast<uint8_t>(parsed > 20u ? 20u : parsed);
         } else if (key == "sellediblesbelowrarity") {
             cfg.sell_edibles_below_rarity = parse_sell_rule(val, cfg.sell_edibles_below_rarity, true);
         } else if (key == "sellmaterialsbelowrarity") {
@@ -895,6 +902,8 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "; Example: SellDefaultBelowRarity=4 (<Legendary) + SellEdiblesBelowRarity=2 (<Rare, keeps Rare+ / higher than Uncommon).\n"
         << "SellDefaultBelowRarity=" << format_sell_rule_ini(clamped.sell_default_below_rarity, false) << "\n"
         << "SellEquipmentBelowRarity=" << format_sell_rule_ini(clamped.sell_equipment_below_rarity, true) << "\n"
+        << "; Equipment refinement filter (0=Any, 1=<+1 unrefined only, 2=<+2, ... up to 20; keeps equipment at or above +N).\n"
+        << "SellEquipmentBelowRefinement=" << static_cast<unsigned>(clamped.sell_equipment_below_refinement) << "\n"
         << "SellEdiblesBelowRarity=" << format_sell_rule_ini(clamped.sell_edibles_below_rarity, true) << "\n"
         << "SellMaterialsBelowRarity=" << format_sell_rule_ini(clamped.sell_materials_below_rarity, true) << "\n"
         << "SellCrittersBelowRarity=" << format_sell_rule_ini(clamped.sell_critters_below_rarity, true) << "\n"

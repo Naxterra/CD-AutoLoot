@@ -290,6 +290,7 @@ uintptr_t g_nax_handler_vtable_storage[kServerHandlerVtableSlots + 1] = {};
 std::atomic<bool> g_nax_handler_ready{false};
 std::atomic<void*> g_push_char_timer_handler{nullptr};
 std::atomic<uintptr_t> g_push_char_timer_fn{0};
+std::atomic<uint8_t> g_server_sell_equip_below_refinement{0};
 
 ServerFeedbackState& server_feedback() {
     static ServerFeedbackState state;
@@ -615,7 +616,8 @@ bool seh_read_main_inventory_capacity(const uint8_t* self_comps, InventoryCapaci
 // Equipped items live in a separate bag type and are never scanned here.
 bool seh_read_inventory_bag_slots(const void* self_player_actor, uint16_t target_bag_type,
     uint16_t* out_slots, uint16_t* out_keys,
-    int64_t* out_counts, bool* out_locked, size_t max_out, size_t& out_count, uint32_t& out_scanned_slots) noexcept {
+    int64_t* out_counts, bool* out_locked, size_t max_out, size_t& out_count, uint32_t& out_scanned_slots,
+    uint16_t* out_refinements = nullptr) noexcept {
     out_count = 0;
     out_scanned_slots = 0;
     __try {
@@ -664,6 +666,10 @@ bool seh_read_inventory_bag_slots(const void* self_player_actor, uint16_t target
                 out_counts[idx] = count;
                 // Verified at 0x251988D (cmp byte ptr [rdi+0x99], 0 where rdi=item+8): item+0xA1 is the locked flag.
                 out_locked[idx] = (item[0xA1] != 0);
+                // Verified at 0x277DE71 / 0x277DE94 (fn_item_base_sell_price): item+0x0A (u16) is _enchantLevel (refinement level).
+                if (out_refinements) {
+                    out_refinements[idx] = *reinterpret_cast<const uint16_t*>(item + 0x0A);
+                }
             }
             return true;
         }
@@ -676,9 +682,10 @@ bool seh_read_inventory_bag_slots(const void* self_player_actor, uint16_t target
 }
 
 bool seh_read_main_inventory_slots(const void* self_player_actor, uint16_t* out_slots, uint16_t* out_keys,
-    int64_t* out_counts, bool* out_locked, size_t max_out, size_t& out_count, uint32_t& out_scanned_slots) noexcept {
+    int64_t* out_counts, bool* out_locked, size_t max_out, size_t& out_count, uint32_t& out_scanned_slots,
+    uint16_t* out_refinements = nullptr) noexcept {
     return seh_read_inventory_bag_slots(self_player_actor, kBagTypeMainInventory,
-        out_slots, out_keys, out_counts, out_locked, max_out, out_count, out_scanned_slots);
+        out_slots, out_keys, out_counts, out_locked, max_out, out_count, out_scanned_slots, out_refinements);
 }
 
 // Verified live in CrimsonDesert.exe v1.0.0.3840:
@@ -3086,6 +3093,7 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         }
 
         const uint16_t live_key = *reinterpret_cast<const uint16_t*>(item_ptr + 0x08);
+        const uint16_t live_refinement = *reinterpret_cast<const uint16_t*>(item_ptr + 0x0A);
         const int64_t live_count = *reinterpret_cast<const int64_t*>(item_ptr + 0x10);
         const uint8_t live_locked = item_ptr[0xA1];
         if (live_key != req.item_key || live_count <= 0 || live_locked != 0) {
@@ -3113,6 +3121,17 @@ bool seh_prepare_server_sell(const ResolvedSymbols& syms, void* self_player,
         const bool protect_loot_bags = (req.flags & kServerSellFlagProtectLootBags) != 0;
         const bool want_camp_donate = (req.flags & kServerSellFlagDonateToCamp) != 0;
         const bool protect_romance_gifts = (req.flags & kServerSellFlagProtectRomanceGifts) != 0;
+        const uint8_t equip_below_ref = g_server_sell_equip_below_refinement.load(std::memory_order_acquire);
+        if (item_static && equip_below_ref > 0u) {
+            const uint8_t live_type_ref = item_static[0x38];
+            const uint16_t live_cat_ref = *reinterpret_cast<const uint16_t*>(item_static + 0x18);
+            const bool live_furn_ref = (item_static[0x1F] != 0);
+            if (classify_item_sell_category(live_type_ref, live_cat_ref, live_furn_ref) == AutoSellCategory::Equipment &&
+                live_refinement >= static_cast<uint16_t>(equip_below_ref)) {
+                out.fail_code = 0xE000010Au;
+                return false;
+            }
+        }
         bool has_other_tool_copy = false;
         if (item_static && protect_tools && is_deduplicable_tool_item(item_static[0x38], live_key) &&
             main_bag_items && main_bag_count > 0) {
@@ -6098,13 +6117,16 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         sell_scan_keys_.resize(kMaxSaneInventorySlots);
         sell_scan_counts_.resize(kMaxSaneInventorySlots);
         sell_scan_locked_.resize(kMaxSaneInventorySlots);
+        sell_scan_refinements_.resize(kMaxSaneInventorySlots);
     }
+    g_server_sell_equip_below_refinement.store(cfg.sell_equipment_below_refinement, std::memory_order_release);
     size_t occupied_count = 0;
     uint32_t scanned_slots = 0;
     bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
     static_assert(sizeof(bool) == sizeof(uint8_t), "bool must be 1 byte");
     if (!seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
-            sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots)) {
+            sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots,
+            sell_scan_refinements_.data())) {
         return summary;
     }
     summary.scanned_slots = scanned_slots;
@@ -6122,6 +6144,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         sell_fp = fnv_mix(sell_fp, sell_scan_keys_[i]);
         sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(sell_scan_counts_[i]));
         sell_fp = fnv_mix(sell_fp, sell_scan_locked_[i]);
+        sell_fp = fnv_mix(sell_fp, sell_scan_refinements_[i]);
     }
     sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.protect_tools_and_utility) |
         (static_cast<uint64_t>(cfg.protect_active_quest_items) << 1) |
@@ -6132,6 +6155,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         (static_cast<uint64_t>(cfg.auto_open_loot_bags) << 6));
     sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_default_below_rarity));
     sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_equipment_below_rarity));
+    sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_equipment_below_refinement));
     sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_edibles_below_rarity));
     sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_materials_below_rarity));
     sell_fp = fnv_mix(sell_fp, static_cast<uint64_t>(cfg.sell_critters_below_rarity));
@@ -6193,6 +6217,7 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         cand.slot_no = sell_scan_slots_[i];
         cand.item_key = sell_scan_keys_[i];
         cand.count = sell_scan_counts_[i];
+        cand.refinement_level = sell_scan_refinements_[i];
         cand.locked = (sell_scan_locked_[i] != 0);
         cand.needed_by_active_quest =
             quest_guard_verified &&

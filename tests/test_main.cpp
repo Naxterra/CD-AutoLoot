@@ -678,6 +678,68 @@ bool insects_split_released_creatures_and_player_housing_guards_behave_as_specif
     return true;
 }
 
+bool auto_sell_equipment_refinement_filter_protects_refined_gear_and_round_trips(const char* current_test_name) {
+    nax::AutoLootConfig cfg{};
+    cfg.auto_sell_enabled = true;
+    cfg.keep_best_equipment_per_type = false;
+    cfg.sell_default_below_rarity = nax::kSellBelowAll; // Sell All rarities
+    CHECK(cfg.sell_equipment_below_refinement == 0u);
+
+    auto make_sword = [](uint16_t slot, uint16_t refinement, uint8_t rarity) {
+        nax::SellCandidate c{};
+        c.slot_no = slot;
+        c.item_key = static_cast<uint16_t>(3000u + slot);
+        c.count = 1;
+        c.item_type = 0x03u; // Armor/Equipment
+        c.item_rarity = rarity;
+        c.refinement_level = refinement;
+        c.has_sell_currency = true;
+        c.static_info_resolved = true;
+        return c;
+    };
+
+    const auto gear_plus0 = make_sword(1, 0, 0);
+    const auto gear_plus2 = make_sword(2, 2, 0);
+    const auto gear_plus5 = make_sword(3, 5, 0);
+
+    // 0 (Any / Off): sells all unrefined and refined equipment matching the rarity rule.
+    CHECK(nax::should_auto_sell_item(gear_plus0, cfg));
+    CHECK(nax::should_auto_sell_item(gear_plus2, cfg));
+    CHECK(nax::should_auto_sell_item(gear_plus5, cfg));
+
+    // 1 (< +1): sells only unrefined (+0) equipment, protects +1 and up.
+    cfg.sell_equipment_below_refinement = 1u;
+    CHECK(nax::should_auto_sell_item(gear_plus0, cfg));
+    CHECK(!nax::should_auto_sell_item(gear_plus2, cfg));
+    CHECK(!nax::should_auto_sell_item(gear_plus5, cfg));
+
+    // 5 (< +5): sells +0 and +2, protects +5 and up.
+    cfg.sell_equipment_below_refinement = 5u;
+    CHECK(nax::should_auto_sell_item(gear_plus0, cfg));
+    CHECK(nax::should_auto_sell_item(gear_plus2, cfg));
+    CHECK(!nax::should_auto_sell_item(gear_plus5, cfg));
+
+    // Non-equipment categories are unaffected by SellEquipmentBelowRefinement.
+    nax::SellCandidate mat{};
+    mat.slot_no = 10;
+    mat.item_key = 4010;
+    mat.count = 5;
+    mat.item_type = 0x1Fu; // Material
+    mat.item_rarity = 0;
+    mat.refinement_level = 9;
+    mat.has_sell_currency = true;
+    mat.static_info_resolved = true;
+    CHECK(nax::should_auto_sell_item(mat, cfg));
+
+    // Clamping (>20 clamps to 20) and INI round-trip.
+    const nax::AutoLootConfig clamped = nax::parse_config_text("[AutoSell]\nSellEquipmentBelowRefinement=99\n");
+    CHECK(clamped.sell_equipment_below_refinement == 20u);
+
+    const nax::AutoLootConfig rt = nax::parse_config_text(nax::build_default_config_ini(cfg));
+    CHECK(rt.sell_equipment_below_refinement == 5u);
+    return true;
+}
+
 bool rarity_filter_skips_lower_rarity_known_items_and_passes_unknown_drop_tables(const char* current_test_name) {
     nax::AutoLootConfig cfg{};
     cfg.min_rarity = nax::kMinRarityRare; // Rare+ (grade >= 2)
@@ -3267,6 +3329,7 @@ int main(int argc, char** argv) {
     run_test("detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked", detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked);
     run_test("inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip", inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip);
     run_test("insects_split_released_creatures_and_player_housing_guards_behave_as_specified", insects_split_released_creatures_and_player_housing_guards_behave_as_specified);
+    run_test("auto_sell_equipment_refinement_filter_protects_refined_gear_and_round_trips", auto_sell_equipment_refinement_filter_protects_refined_gear_and_round_trips);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

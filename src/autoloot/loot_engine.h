@@ -50,6 +50,8 @@ struct SellCandidate {
     uint8_t item_type = 0xFFu;
     uint16_t category_idx = 0xFFFFu;
     uint8_t item_rarity = 0;
+    // Live refinement / enchantment level (ItemData + 0x0A, uint16_t: 0 = unrefined, 1 = +1, etc.).
+    uint16_t refinement_level = 0;
     bool locked = false;
     bool unsellable = false;
     bool has_sell_currency = false;

@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.9.0";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.9.0";
+inline constexpr const char* kAutoLootVersionA = "v1.9.1";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.9.1";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -104,6 +104,8 @@ struct AutoLootConfig {
     uint32_t max_sells_per_tick = 4;
     uint8_t sell_default_below_rarity = kSellBelowOff;
     uint8_t sell_equipment_below_rarity = kSellRuleUseDefault;
+    // Refinement/enhancement filter for Equipment (0 = Any / Off, 1..20 = only sell Equipment with refinement < N; keep +N and higher).
+    uint8_t sell_equipment_below_refinement = 0u;
     uint8_t sell_edibles_below_rarity = kSellRuleUseDefault;
     uint8_t sell_materials_below_rarity = kSellRuleUseDefault;
     uint8_t sell_critters_below_rarity = kSellRuleUseDefault;

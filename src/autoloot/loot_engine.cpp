@@ -652,6 +652,11 @@ bool should_auto_sell_item(const SellCandidate& item, const AutoLootConfig& cfg)
     if (cfg.keep_best_equipment_per_type && item.is_best_of_equip_type) {
         return false;
     }
+    if (cat == AutoSellCategory::Equipment &&
+        cfg.sell_equipment_below_refinement > 0u &&
+        item.refinement_level >= static_cast<uint16_t>(cfg.sell_equipment_below_refinement)) {
+        return false;
+    }
     if (is_item_key_excluded_from_sell(item.item_key, cfg)) {
         return false;
     }
