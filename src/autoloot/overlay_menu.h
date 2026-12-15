@@ -16,6 +16,7 @@ namespace nax {
 struct OverlayRuntimeStatus {
     bool world_ready = false;
     bool paused_inventory_full = false;
+    bool paused_near_housing = false;
     bool auto_sell_supported = false;
     bool quest_guard_supported = false;
     InventoryCapacity inventory{};

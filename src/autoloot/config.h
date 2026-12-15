@@ -7,8 +7,8 @@
 
 namespace nax {
 
-inline constexpr const char* kAutoLootVersionA = "v1.8.1";
-inline constexpr const wchar_t* kAutoLootVersionW = L"v1.8.1";
+inline constexpr const char* kAutoLootVersionA = "v1.9.0";
+inline constexpr const wchar_t* kAutoLootVersionW = L"v1.9.0";
 
 // Verified from ItemStaticInfo + 0x3A across all 8,379 items in CrimsonDesert.exe:
 //   0=Common (4778), 1=Uncommon (1283), 2=Rare (897), 3=Epic (805), 4=Legendary (377), 5=Mythic (239).
@@ -66,6 +66,7 @@ struct AutoLootConfig {
     // skipping static world-placed camp items, gatherables, and live critters.
     bool loot_dropped_items_only = false;
     bool loot_gatherables = true;
+    bool loot_insects = true;
     bool loot_critters = true;
     bool loot_birds = true;
     bool loot_fish = true;
@@ -84,6 +85,10 @@ struct AutoLootConfig {
     uint32_t inventory_free_slot_reserve = 2u;
     // Opt-in (default OFF): clear and hide Crimson Desert's in-game ItemLog loot popup queue while playing.
     bool suppress_loot_notifications = false;
+    // Keep 1 (default ON): exclude player-placed housing fish/insects/animals and prevent re-collecting creatures released from inventory.
+    bool protect_released_creatures = true;
+    // Keep 1 (default ON): automatically pause auto-looting when near player-owned housing objects.
+    bool pause_near_player_housing = true;
     bool allow_stealing = false;
     bool require_pickup_interaction_for_gatherables = false;
 

@@ -167,10 +167,12 @@ struct ReentrancyGuard {
     ~ReentrancyGuard() { flag = false; }
 };
 
-void publish_overlay_status(bool world_ready, bool paused_inv_full, const nax::InventoryCapacity& inv) {
+void publish_overlay_status(bool world_ready, bool paused_inv_full, const nax::InventoryCapacity& inv,
+    bool paused_near_housing = false) {
     nax::OverlayRuntimeStatus st{};
     st.world_ready = world_ready;
     st.paused_inventory_full = paused_inv_full;
+    st.paused_near_housing = paused_near_housing;
     st.auto_sell_supported = g_bridge.symbols().can_auto_sell();
     st.quest_guard_supported = g_bridge.symbols().can_protect_quest_items();
     st.inventory = inv;
@@ -297,7 +299,8 @@ void perform_sweep(bool forced_manual, uint64_t now_ms) {
             static_cast<unsigned>(summary.inventory.max_slots));
     }
 
-    publish_overlay_status(summary.world_ready, summary.paused_inventory_full, summary.inventory);
+    publish_overlay_status(summary.world_ready, summary.paused_inventory_full, summary.inventory,
+        summary.paused_near_housing);
 
     if (forced_manual) {
         nax::Logger::instance().info(

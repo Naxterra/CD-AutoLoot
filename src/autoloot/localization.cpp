@@ -133,6 +133,7 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"Header", "HeaderHint", "Placeholders: {key}", NAX_STR_FIELD(header_hint)},
     {"Header", "BagFullFmt", "Placeholders: {used}, {max}", NAX_STR_FIELD(bag_full_fmt)},
     {"Header", "BagFmt", "Placeholders: {used}, {max}", NAX_STR_FIELD(bag_fmt)},
+    {"Header", "BagHousing", nullptr, NAX_STR_FIELD(bag_housing)},
     {"Header", "WorldIdle", nullptr, NAX_STR_FIELD(world_idle)},
     {"Header", "TabLootOn", nullptr, NAX_STR_FIELD(tab_loot_on)},
     {"Header", "TabLootOff", nullptr, NAX_STR_FIELD(tab_loot_off)},
@@ -160,6 +161,9 @@ constexpr KeyBinding kUiKeyBindings[] = {
     {"AutoLoot", "ToggleDroppedItemsOnly", nullptr, NAX_ARR_FIELD(toggle_labels, 13)},
     {"AutoLoot", "ToggleUnminedOreVeins", nullptr, NAX_ARR_FIELD(toggle_labels, 14)},
     {"AutoLoot", "ToggleAllowStealing", nullptr, NAX_ARR_FIELD(toggle_labels, 15)},
+    {"AutoLoot", "ToggleInsects", nullptr, NAX_STR_FIELD(toggle_insects)},
+    {"AutoLoot", "ToggleProtectReleasedCreatures", nullptr, NAX_STR_FIELD(toggle_protect_released)},
+    {"AutoLoot", "TogglePauseNearHousing", nullptr, NAX_STR_FIELD(toggle_pause_housing)},
     {"AutoLoot", "ToggleSuppressLootNotifications", nullptr, NAX_STR_FIELD(toggle_suppress_loot_notif)},
     {"AutoLoot", "InvReserveFmt", "Placeholders: {slots}", NAX_STR_FIELD(inv_reserve_fmt)},
     {"AutoLoot", "SecMinRarity", nullptr, NAX_STR_FIELD(sec_min_rarity)},
@@ -335,6 +339,7 @@ LanguagePack make_builtin_english_pack() {
     s.header_hint = L"Drag | Tab: switch | {key}/Esc: close";
     s.bag_full_fmt = L"BAG {used}/{max} FULL";
     s.bag_fmt = L"BAG {used}/{max}";
+    s.bag_housing = L"HOUSING PAUSED";
     s.world_idle = L"WORLD IDLE";
     s.tab_loot_on = L"LOOT (ON)";
     s.tab_loot_off = L"LOOT (OFF)";
@@ -353,7 +358,7 @@ LanguagePack make_builtin_english_pack() {
         L"Herbs & Plants",
         L"Ores, Stone & Wood",
         L"Other Supplies",
-        L"Insects & Critters",
+        L"Small Animals & Critters",
         L"Live Birds",
         L"Live Fish",
         L"Stop When Full",
@@ -363,6 +368,9 @@ LanguagePack make_builtin_english_pack() {
         L"Extract Unmined Ore Veins (No Pickaxe)",
         L"Allow Stealing (Town / Owned Items)",
     };
+    s.toggle_insects = L"Insects & Butterflies";
+    s.toggle_protect_released = L"Protect Placed/Released";
+    s.toggle_pause_housing = L"Pause Near Housing";
     s.toggle_suppress_loot_notif = L"Hide Loot Popups";
     s.inv_reserve_fmt = L"Keep Free: {slots}";
     s.sec_min_rarity = L"MINIMUM LOOT RARITY";
@@ -472,6 +480,7 @@ LanguagePack make_builtin_german_pack() {
     s.header_hint = L"Ziehen · Tab wechselt · {key}/Esc schließt";
     s.bag_full_fmt = L"{used}/{max} VOLL";
     s.bag_fmt = L"{used}/{max} PLÄTZE";
+    s.bag_housing = L"HAUS PAUSIERT";
     s.world_idle = L"KEINE SPIELDATEN";
     s.tab_loot_on = L"BEUTE (AN)";
     s.tab_loot_off = L"BEUTE (AUS)";
@@ -490,7 +499,7 @@ LanguagePack make_builtin_german_pack() {
         L"Kräuter & Pflanzen",
         L"Erz, Stein & Holz",
         L"Sonstige Vorräte",
-        L"Insekten & Kleintiere",
+        L"Kleintiere",
         L"Lebende Vögel",
         L"Lebende Fische",
         L"Bei vollem Inventar aus",
@@ -500,6 +509,9 @@ LanguagePack make_builtin_german_pack() {
         L"Unabgebaute Erzadern extrahieren",
         L"Diebstahl erlauben (Stadt / Besitz)",
     };
+    s.toggle_insects = L"Insekten & Schmetterlinge";
+    s.toggle_protect_released = L"Platzierte/Freigel. schützen";
+    s.toggle_pause_housing = L"Bei Haus pausieren";
     s.toggle_suppress_loot_notif = L"Beute-Popups ausblenden";
     s.inv_reserve_fmt = L"Frei halten: {slots}";
     s.sec_min_rarity = L"MINDESTSELTENHEIT";

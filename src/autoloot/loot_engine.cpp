@@ -88,6 +88,32 @@ bool is_fish_item_type(uint8_t item_type) noexcept {
     return item_type == kItemTypeFish;
 }
 
+bool is_insect_item_type(uint8_t item_type) noexcept {
+    return item_type == kItemTypeInsect;
+}
+
+bool is_catchable_creature_item_type(uint8_t item_type) noexcept {
+    return item_type == kItemTypeAmphibian ||
+           item_type == kItemTypeAnimal ||
+           item_type == kItemTypeFish ||
+           item_type == kItemTypeInsect;
+}
+
+bool is_critter_owned_by_player(uint32_t status_owner_key_320, uint32_t hier_parent_key,
+    uint32_t hier_root_key, uint32_t self_actor_key) noexcept {
+    if (self_actor_key == 0u) {
+        return false;
+    }
+    return status_owner_key_320 == self_actor_key ||
+           hier_parent_key == self_actor_key ||
+           hier_root_key == self_actor_key;
+}
+
+bool is_player_owned_housing_gimmick(bool is_housing_gimmick, uint32_t owner_actor_key,
+    uint32_t self_actor_key) noexcept {
+    return is_housing_gimmick && self_actor_key != 0u && owner_actor_key == self_actor_key;
+}
+
 bool is_quest_typed_readable_item_type(uint8_t item_type) noexcept {
     return item_type == kItemTypeQuest ||
            item_type == kItemTypeQuestBook ||
@@ -1253,12 +1279,17 @@ LootActionKind classify_candidate(const LootCandidate& cand, const AutoLootConfi
     }
 
     // 2. Live catchable critters (actorType == 6):
+    //    - Player-placed housing creatures and intentionally released creatures are skipped when ProtectReleasedCreatures=1.
     //    - Aquatic fish (eItemType == 0x10) follow LootFish so players can leave swimming fish for their fishing rod.
     //    - Live birds (TribeInfo::_isBird != 0) follow LootBirds so players can leave birds alone.
-    //    - Insects, butterflies, amphibians, and small land wildlife follow LootCritters.
-    //    - Fail safe: if critter item type or bird tribe could not be resolved, skip whenever the disabled sub-category could match.
+    //    - Insects and butterflies (eItemType == 0x1A) follow LootInsects.
+    //    - Amphibians and small land animals follow LootCritters.
+    //    - Fail safe: if critter item type or bird tribe could not be resolved, skip whenever a disabled sub-category could match.
     if (cand.actor_type == 6 && cand.has_catchable_critter) {
         if (cfg.loot_dropped_items_only) {
+            return LootActionKind::None;
+        }
+        if (cfg.protect_released_creatures && cand.is_player_placed_or_released_critter) {
             return LootActionKind::None;
         }
         if (!cfg.allow_stealing && cand.is_owned_by_others) {
@@ -1270,7 +1301,10 @@ LootActionKind classify_candidate(const LootCandidate& cand, const AutoLootConfi
         if (cand.is_bird_critter) {
             return cfg.loot_birds ? LootActionKind::Critter : LootActionKind::None;
         }
-        if (!cand.has_known_critter_type && !cfg.loot_fish) {
+        if (cand.is_insect_critter) {
+            return cfg.loot_insects ? LootActionKind::Critter : LootActionKind::None;
+        }
+        if (!cand.has_known_critter_type && (!cfg.loot_fish || !cfg.loot_insects || !cfg.loot_critters)) {
             return LootActionKind::None;
         }
         if (!cand.has_known_bird_type && !cfg.loot_birds) {
@@ -1662,6 +1696,131 @@ void ReadDocScheduler::record_dispatched(const PlannedReadBatch& batch, uint64_t
 
 void ReadDocScheduler::clear() {
     attempts_.clear();
+}
+
+void ReleasedCreatureTracker::note_mod_removed_item(uint16_t item_key, int64_t count, uint64_t now_ms) {
+    if (!initialized_ || item_key == 0xFFFFu || count <= 0) {
+        return;
+    }
+    auto& cred = mod_removed_credits_[item_key];
+    if (cred.count > 0 && (now_ms < cred.timestamp_ms || (now_ms - cred.timestamp_ms) > kModCreditTtlMs)) {
+        cred.count = 0;
+    }
+    cred.count += count;
+    cred.timestamp_ms = now_ms;
+}
+
+void ReleasedCreatureTracker::observe_inventory(
+    const std::unordered_map<uint16_t, int64_t>& bag_creature_counts, uint64_t now_ms) {
+    if (!initialized_) {
+        last_bag_counts_ = bag_creature_counts;
+        mod_removed_credits_.clear();
+        initialized_ = true;
+        return;
+    }
+    for (const auto& kv : last_bag_counts_) {
+        const uint16_t item_key = kv.first;
+        const int64_t prev_count = kv.second;
+        int64_t cur_count = 0;
+        if (const auto it = bag_creature_counts.find(item_key); it != bag_creature_counts.end()) {
+            cur_count = it->second;
+        }
+        if (cur_count < prev_count) {
+            int64_t drop = prev_count - cur_count;
+            if (auto cit = mod_removed_credits_.find(item_key); cit != mod_removed_credits_.end()) {
+                const bool expired = (now_ms < cit->second.timestamp_ms) ||
+                                     ((now_ms - cit->second.timestamp_ms) > kModCreditTtlMs);
+                if (expired) {
+                    mod_removed_credits_.erase(cit);
+                } else {
+                    const int64_t credited = (cit->second.count < drop) ? cit->second.count : drop;
+                    drop -= credited;
+                    cit->second.count -= credited;
+                    if (cit->second.count <= 0) {
+                        mod_removed_credits_.erase(cit);
+                    }
+                }
+            }
+            if (drop > 0) {
+                active_release_windows_[item_key] = now_ms;
+            }
+        }
+    }
+    last_bag_counts_ = bag_creature_counts;
+}
+
+bool ReleasedCreatureTracker::observe_and_check_critter(uint32_t actor_key, uint16_t push_item_key,
+    float distance_meters, uint64_t now_ms) {
+    if (actor_key == 0u) {
+        return false;
+    }
+    if (auto pit = protected_actors_.find(actor_key); pit != protected_actors_.end()) {
+        pit->second = now_ms;
+        return true;
+    }
+    bool newly_seen = false;
+    auto sit = seen_actors_.find(actor_key);
+    if (sit == seen_actors_.end()) {
+        seen_actors_.emplace(actor_key, now_ms);
+        newly_seen = true;
+    }
+    if (push_item_key != 0xFFFFu && distance_meters <= kReleaseRadiusMeters) {
+        if (const auto wit = active_release_windows_.find(push_item_key); wit != active_release_windows_.end()) {
+            const uint64_t win_start = wit->second;
+            if (now_ms >= win_start && (now_ms - win_start) <= kReleaseWindowMs) {
+                if (newly_seen || (sit != seen_actors_.end() && sit->second + 1500ULL >= win_start)) {
+                    protected_actors_[actor_key] = now_ms;
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void ReleasedCreatureTracker::prune(uint64_t now_ms) {
+    for (auto it = mod_removed_credits_.begin(); it != mod_removed_credits_.end();) {
+        if (now_ms < it->second.timestamp_ms || (now_ms - it->second.timestamp_ms) > kModCreditTtlMs) {
+            it = mod_removed_credits_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = active_release_windows_.begin(); it != active_release_windows_.end();) {
+        if (now_ms < it->second || (now_ms - it->second) > kReleaseWindowMs) {
+            it = active_release_windows_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = protected_actors_.begin(); it != protected_actors_.end();) {
+        if (now_ms < it->second || (now_ms - it->second) > kProtectedAbsenceGraceMs) {
+            it = protected_actors_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (seen_actors_.size() > 2048u && active_release_windows_.empty()) {
+        for (auto it = seen_actors_.begin(); it != seen_actors_.end();) {
+            if (now_ms < it->second || (now_ms - it->second) > kProtectedAbsenceGraceMs) {
+                it = seen_actors_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (seen_actors_.size() > 4096u) {
+            seen_actors_.clear();
+        }
+    }
+}
+
+void ReleasedCreatureTracker::clear() {
+    initialized_ = false;
+    last_bag_counts_.clear();
+    mod_removed_credits_.clear();
+    active_release_windows_.clear();
+    seen_actors_.clear();
+    protected_actors_.clear();
 }
 
 } // namespace nax

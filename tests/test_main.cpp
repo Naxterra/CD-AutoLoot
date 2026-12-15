@@ -568,6 +568,116 @@ bool inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip
     return true;
 }
 
+bool insects_split_released_creatures_and_player_housing_guards_behave_as_specified(const char* current_test_name) {
+    // 1. Insects (0x1A) toggle independently from small land critters (0x01/0x02), birds, and fish.
+    nax::AutoLootConfig cfg{};
+    CHECK(cfg.loot_insects);
+    CHECK(cfg.loot_critters);
+    CHECK(cfg.protect_released_creatures);
+    CHECK(cfg.pause_near_player_housing);
+
+    nax::LootCandidate butterfly{};
+    butterfly.actor_key = 0x9001u;
+    butterfly.actor_type = 6u;
+    butterfly.distance_units = 5.0f;
+    butterfly.has_catchable_critter = true;
+    butterfly.has_known_critter_type = true;
+    butterfly.has_known_bird_type = true;
+    butterfly.is_insect_critter = true;
+
+    nax::LootCandidate frog{};
+    frog.actor_key = 0x9002u;
+    frog.actor_type = 6u;
+    frog.distance_units = 5.0f;
+    frog.has_catchable_critter = true;
+    frog.has_known_critter_type = true;
+    frog.has_known_bird_type = true;
+    frog.is_insect_critter = false;
+
+    // Insects ON, Small Animals OFF -> catches butterfly, skips frog.
+    cfg.loot_insects = true;
+    cfg.loot_critters = false;
+    CHECK(nax::classify_candidate(butterfly, cfg, 25.0f) == nax::LootActionKind::Critter);
+    CHECK(nax::classify_candidate(frog, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // Insects OFF, Small Animals ON -> skips butterfly, catches frog.
+    cfg.loot_insects = false;
+    cfg.loot_critters = true;
+    CHECK(nax::classify_candidate(butterfly, cfg, 25.0f) == nax::LootActionKind::None);
+    CHECK(nax::classify_candidate(frog, cfg, 25.0f) == nax::LootActionKind::Critter);
+
+    // Fail-safe: unknown critter item type is skipped when LootInsects=0.
+    nax::LootCandidate unknown_critter = frog;
+    unknown_critter.has_known_critter_type = false;
+    CHECK(nax::classify_candidate(unknown_critter, cfg, 25.0f) == nax::LootActionKind::None);
+
+    // 2. Player-placed / released creature guard blocks when ProtectReleasedCreatures=1.
+    cfg.loot_insects = true;
+    butterfly.is_player_placed_or_released_critter = true;
+    CHECK(nax::classify_candidate(butterfly, cfg, 25.0f) == nax::LootActionKind::None);
+    cfg.protect_released_creatures = false;
+    CHECK(nax::classify_candidate(butterfly, cfg, 25.0f) == nax::LootActionKind::Critter);
+
+    // 3. Ownership and player-housing gimmick helpers.
+    constexpr uint32_t kSelfKey = 0xA0100001u;
+    constexpr uint32_t kNpcKey = 0xB0200002u;
+    CHECK(nax::is_critter_owned_by_player(kSelfKey, 0u, 0u, kSelfKey));
+    CHECK(nax::is_critter_owned_by_player(0u, kSelfKey, 0u, kSelfKey));
+    CHECK(nax::is_critter_owned_by_player(0u, 0u, kSelfKey, kSelfKey));
+    CHECK(!nax::is_critter_owned_by_player(0u, 0u, 0u, kSelfKey));
+    CHECK(!nax::is_critter_owned_by_player(kNpcKey, 0u, 0u, kSelfKey));
+
+    CHECK(nax::is_player_owned_housing_gimmick(true, kSelfKey, kSelfKey));
+    CHECK(!nax::is_player_owned_housing_gimmick(false, kSelfKey, kSelfKey));
+    CHECK(!nax::is_player_owned_housing_gimmick(true, 0u, kSelfKey));
+    CHECK(!nax::is_player_owned_housing_gimmick(true, kNpcKey, kSelfKey));
+
+    // 4. ReleasedCreatureTracker: manual bag decrease protects newly spawned creature, mod removals do not.
+    nax::ReleasedCreatureTracker tracker;
+    constexpr uint16_t kFrogItem = 5100u;
+    constexpr uint16_t kButterflyItem = 5200u;
+    tracker.observe_inventory({{kFrogItem, 3}, {kButterflyItem, 2}}, 1000ULL);
+    // Pre-existing wild butterfly seen before any release is not protected.
+    CHECK(!tracker.observe_and_check_critter(0x1111u, kButterflyItem, 6.0f, 1500ULL));
+
+    // Mod-driven removal (Auto-Sell / Auto-Butcher) must NOT open a release window.
+    tracker.note_mod_removed_item(kButterflyItem, 1, 1800ULL);
+    tracker.observe_inventory({{kFrogItem, 3}, {kButterflyItem, 1}}, 2000ULL);
+    CHECK(!tracker.observe_and_check_critter(0x2222u, kButterflyItem, 3.0f, 2500ULL));
+
+    // Expired mod-removal credit (e.g. failed sell > 10s ago) must NOT cancel a later manual release.
+    tracker.note_mod_removed_item(kButterflyItem, 1, 3000ULL);
+    tracker.prune(15000ULL);
+    tracker.observe_inventory({{kFrogItem, 3}, {kButterflyItem, 0}}, 15100ULL);
+    CHECK(tracker.observe_and_check_critter(0x2223u, kButterflyItem, 4.0f, 15200ULL));
+
+    // Player manually releases 1 frog from inventory -> newly spawned frog nearby is permanently protected.
+    tracker.observe_inventory({{kFrogItem, 2}, {kButterflyItem, 0}}, 16000ULL);
+    CHECK(tracker.observe_and_check_critter(0x3333u, kFrogItem, 4.0f, 16500ULL));
+    // Even after the 12s release window expires, the released frog actor remains protected while alive.
+    tracker.prune(35000ULL);
+    CHECK(tracker.observe_and_check_critter(0x3333u, kFrogItem, 10.0f, 35000ULL));
+    // A different wild frog spawning later (after window expired) is not protected.
+    CHECK(!tracker.observe_and_check_critter(0x4444u, kFrogItem, 5.0f, 35500ULL));
+
+    // 5. Legacy INI inheritance (missing LootInsects inherits LootCritters) and round-trip.
+    const nax::AutoLootConfig legacy = nax::parse_config_text("[Categories]\nLootCritters=0\n");
+    CHECK(!legacy.loot_critters);
+    CHECK(!legacy.loot_insects);
+
+    nax::AutoLootConfig custom{};
+    custom.loot_insects = true;
+    custom.loot_critters = false;
+    custom.protect_released_creatures = false;
+    custom.pause_near_player_housing = false;
+    const nax::AutoLootConfig rt = nax::parse_config_text(nax::build_default_config_ini(custom));
+    CHECK(rt.loot_insects);
+    CHECK(!rt.loot_critters);
+    CHECK(!rt.protect_released_creatures);
+    CHECK(!rt.pause_near_player_housing);
+    return true;
+}
+
 bool rarity_filter_skips_lower_rarity_known_items_and_passes_unknown_drop_tables(const char* current_test_name) {
     nax::AutoLootConfig cfg{};
     cfg.min_rarity = nax::kMinRarityRare; // Rare+ (grade >= 2)
@@ -3156,6 +3266,7 @@ int main(int argc, char** argv) {
     run_test("auto_read_documents_filters_batches_retries_and_round_trips", auto_read_documents_filters_batches_retries_and_round_trips);
     run_test("detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked", detached_fired_ammo_arrows_lootable_from_living_archers_and_self_while_equipped_quiver_blocked);
     run_test("inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip", inventory_free_slot_reserve_and_suppress_notifications_clamp_and_round_trip);
+    run_test("insects_split_released_creatures_and_player_housing_guards_behave_as_specified", insects_split_released_creatures_and_player_housing_guards_behave_as_specified);
 
     for (const auto& f : g_failures) {
         std::fprintf(stderr, "FAILURE in %s (line %d): %s\n", f.name, f.line, f.expr);

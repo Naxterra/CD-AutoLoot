@@ -132,6 +132,9 @@ enum ControlId : int {
     kIdToggleSuppressNotif = 216,
     kIdInvReserveMinus = 217,
     kIdInvReservePlus = 218,
+    kIdToggleInsects = 219,
+    kIdToggleProtectReleased = 220,
+    kIdTogglePauseHousing = 221,
     kIdRarity0 = 300, // 300..305
     kIdBtnSweep = 400,
     kIdBtnDump = 401,
@@ -177,6 +180,9 @@ struct LayoutRects {
     RECT range_plus{};
     RECT presets[5]{};
     RECT toggles[16]{};
+    RECT toggle_insects{};
+    RECT toggle_protect_released{};
+    RECT toggle_pause_housing{};
     RECT toggle_suppress_notif{};
     RECT inv_reserve_row{};
     RECT inv_reserve_minus{};
@@ -252,34 +258,40 @@ LayoutRects compute_layout() noexcept {
 
     y += 44;
     // Row 0: Full-width master Auto-Loot Enabled toggle
-    l.toggles[0] = {kPadX, y, kWinWidth - kPadX, y + 28};
-    y += 32;
-    // Rows 1..6: 2-column grid for all 9 loot categories, Inventory Full guard, and 2 auto-process toggles (12 toggles)
+    l.toggles[0] = {kPadX, y, kWinWidth - kPadX, y + 26};
+    y += 30;
+    // Rows 1..8: 2-column compact grid (24px tall, 28px stride) for all loot categories, reserve, and housing guards
     const int col_gap = 8;
     const int col_w = (kWinWidth - kPadX * 2 - col_gap) / 2;
-    for (int i = 0; i < 12; ++i) {
-        const int row = i / 2;
-        const int col = i % 2;
-        const int x0 = kPadX + col * (col_w + col_gap);
-        const int y0 = y + row * 30;
-        l.toggles[1 + i] = {x0, y0, x0 + col_w, y0 + 26};
-    }
-    y += 6 * 30;
-    // Row 7: 2-column grid for Hide Loot Popups toggle and Free-Slot Reserve stepper
-    l.toggle_suppress_notif = {kPadX, y, kPadX + col_w, y + 26};
-    l.inv_reserve_row = {kPadX + col_w + col_gap, y, kWinWidth - kPadX, y + 26};
-    l.inv_reserve_minus = {l.inv_reserve_row.right - 56, y + 3, l.inv_reserve_row.right - 32, y + 23};
-    l.inv_reserve_plus = {l.inv_reserve_row.right - 28, y + 3, l.inv_reserve_row.right - 4, y + 23};
-    y += 30;
-    // Row 8: Full-width opt-in Dropped Items Only toggle
-    l.toggles[13] = {kPadX, y, kWinWidth - kPadX, y + 26};
-    y += 30;
-    // Row 8: Full-width opt-in Unmined Ore Veins toggle
-    l.toggles[14] = {kPadX, y, kWinWidth - kPadX, y + 26};
-    y += 30;
-    // Row 9: Full-width Allow Stealing warning toggle
-    l.toggles[15] = {kPadX, y, kWinWidth - kPadX, y + 26};
-    y += 32;
+    const int x_left = kPadX;
+    const int x_right = kPadX + col_w + col_gap;
+    auto set_pair = [&](RECT& left_rc, RECT& right_rc) {
+        left_rc = {x_left, y, x_left + col_w, y + 24};
+        right_rc = {x_right, y, kWinWidth - kPadX, y + 24};
+        y += 28;
+    };
+    set_pair(l.toggles[1], l.toggles[2]);   // Dead Bodies | Ground Items
+    set_pair(l.toggles[3], l.toggles[4]);   // Furniture | Herbs
+    set_pair(l.toggles[5], l.toggles[6]);   // Ores & Wood | Other Supplies
+    set_pair(l.toggle_insects, l.toggles[7]); // Insects & Butterflies | Small Animals & Critters
+    set_pair(l.toggles[8], l.toggles[9]);   // Live Birds | Live Fish
+    set_pair(l.toggles[10], l.inv_reserve_row); // Stop When Full | Keep Free: N
+    l.inv_reserve_minus = {l.inv_reserve_row.right - 56, l.inv_reserve_row.top + 2, l.inv_reserve_row.right - 32, l.inv_reserve_row.bottom - 2};
+    l.inv_reserve_plus = {l.inv_reserve_row.right - 28, l.inv_reserve_row.top + 2, l.inv_reserve_row.right - 4, l.inv_reserve_row.bottom - 2};
+    set_pair(l.toggles[11], l.toggles[12]); // Auto-Butcher Birds | Auto-Open Bags
+    set_pair(l.toggle_protect_released, l.toggle_pause_housing); // Protect Placed/Released | Pause Near Housing
+    // Row 9: Full-width opt-in Hide Loot Popups toggle
+    l.toggle_suppress_notif = {kPadX, y, kWinWidth - kPadX, y + 24};
+    y += 28;
+    // Row 10: Full-width opt-in Dropped Items Only toggle
+    l.toggles[13] = {kPadX, y, kWinWidth - kPadX, y + 24};
+    y += 28;
+    // Row 11: Full-width opt-in Unmined Ore Veins toggle
+    l.toggles[14] = {kPadX, y, kWinWidth - kPadX, y + 24};
+    y += 28;
+    // Row 12: Full-width Allow Stealing warning toggle
+    l.toggles[15] = {kPadX, y, kWinWidth - kPadX, y + 24};
+    y += 28;
 
     y += 20;
     const int rar_gap = 8;
@@ -395,6 +407,9 @@ int hit_test(const LayoutRects& l, int active_tab, int x, int y) noexcept {
         for (int i = 0; i < 16; ++i) {
             if (pt_in_rect(l.toggles[i], x, y)) return kIdToggleEnabled + i;
         }
+        if (pt_in_rect(l.toggle_insects, x, y)) return kIdToggleInsects;
+        if (pt_in_rect(l.toggle_protect_released, x, y)) return kIdToggleProtectReleased;
+        if (pt_in_rect(l.toggle_pause_housing, x, y)) return kIdTogglePauseHousing;
         if (pt_in_rect(l.toggle_suppress_notif, x, y)) return kIdToggleSuppressNotif;
         if (pt_in_rect(l.inv_reserve_minus, x, y)) return kIdInvReserveMinus;
         if (pt_in_rect(l.inv_reserve_plus, x, y)) return kIdInvReservePlus;
@@ -1189,6 +1204,15 @@ void OverlayMenu::handle_click(HWND hwnd, int x, int y, bool is_drag) {
                 default: break;
             }
             changed = true;
+        } else if (id == kIdToggleInsects) {
+            cfg_.loot_insects = !cfg_.loot_insects;
+            changed = true;
+        } else if (id == kIdToggleProtectReleased) {
+            cfg_.protect_released_creatures = !cfg_.protect_released_creatures;
+            changed = true;
+        } else if (id == kIdTogglePauseHousing) {
+            cfg_.pause_near_player_housing = !cfg_.pause_near_player_housing;
+            changed = true;
         } else if (id == kIdToggleSuppressNotif) {
             cfg_.suppress_loot_notifications = !cfg_.suppress_loot_notifications;
             changed = true;
@@ -1358,7 +1382,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
         return;
     }
 
-    const int num_rows = (active_tab_ == 0) ? 20 : (active_tab_ == 1 ? 18 : (active_tab_ == 2 ? 1 : 7));
+    const int num_rows = (active_tab_ == 0) ? 23 : (active_tab_ == 1 ? 18 : (active_tab_ == 2 ? 1 : 7));
     if (vk == VK_UP) {
         focus_row_ = (focus_row_ + num_rows - 1) % num_rows;
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1409,10 +1433,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
             if (focus_row_ == 0 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 cfg_.range_meters = std::clamp(cfg_.range_meters + (vk == VK_RIGHT ? 5.0f : -5.0f), 1.0f, 200.0f);
                 changed = true;
-            } else if (focus_row_ == 14 && (vk == VK_SPACE || vk == VK_RETURN)) {
-                cfg_.suppress_loot_notifications = !cfg_.suppress_loot_notifications;
-                changed = true;
-            } else if (focus_row_ == 15 && (vk == VK_LEFT || vk == VK_RIGHT)) {
+            } else if (focus_row_ == 13 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 if (vk == VK_LEFT && cfg_.inventory_free_slot_reserve > 0u) {
                     --cfg_.inventory_free_slot_reserve;
                     changed = true;
@@ -1420,7 +1441,7 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                     ++cfg_.inventory_free_slot_reserve;
                     changed = true;
                 }
-            } else if (focus_row_ == 19 && (vk == VK_LEFT || vk == VK_RIGHT)) {
+            } else if (focus_row_ == 22 && (vk == VK_LEFT || vk == VK_RIGHT)) {
                 if (vk == VK_LEFT && cfg_.min_rarity > 0) {
                     --cfg_.min_rarity;
                     changed = true;
@@ -1428,26 +1449,28 @@ void OverlayMenu::handle_keydown(HWND hwnd, WPARAM vk) {
                     ++cfg_.min_rarity;
                     changed = true;
                 }
-            } else if (((focus_row_ >= 1 && focus_row_ <= 13) || (focus_row_ >= 16 && focus_row_ <= 18)) &&
-                       (vk == VK_SPACE || vk == VK_RETURN)) {
-                const int toggle_idx = (focus_row_ <= 13) ? (focus_row_ - 1) : (focus_row_ - 3);
-                switch (toggle_idx) {
-                    case 0: cfg_.enabled = !cfg_.enabled; break;
-                    case 1: cfg_.loot_dead_bodies = !cfg_.loot_dead_bodies; break;
-                    case 2: cfg_.loot_ground_items = !cfg_.loot_ground_items; break;
-                    case 3: cfg_.loot_furniture = !cfg_.loot_furniture; break;
-                    case 4: cfg_.loot_herbs = !cfg_.loot_herbs; break;
-                    case 5: cfg_.loot_ores_and_wood = !cfg_.loot_ores_and_wood; break;
-                    case 6: cfg_.loot_gatherables = !cfg_.loot_gatherables; break;
-                    case 7: cfg_.loot_critters = !cfg_.loot_critters; break;
-                    case 8: cfg_.loot_birds = !cfg_.loot_birds; break;
-                    case 9: cfg_.loot_fish = !cfg_.loot_fish; break;
-                    case 10: cfg_.stop_when_inventory_full = !cfg_.stop_when_inventory_full; break;
-                    case 11: cfg_.auto_butcher_birds = !cfg_.auto_butcher_birds; break;
-                    case 12: cfg_.auto_open_loot_bags = !cfg_.auto_open_loot_bags; break;
-                    case 13: cfg_.loot_dropped_items_only = !cfg_.loot_dropped_items_only; break;
-                    case 14: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
-                    case 15: cfg_.allow_stealing = !cfg_.allow_stealing; break;
+            } else if (focus_row_ >= 1 && focus_row_ <= 21 && focus_row_ != 13 && (vk == VK_SPACE || vk == VK_RETURN)) {
+                switch (focus_row_) {
+                    case 1: cfg_.enabled = !cfg_.enabled; break;
+                    case 2: cfg_.loot_dead_bodies = !cfg_.loot_dead_bodies; break;
+                    case 3: cfg_.loot_ground_items = !cfg_.loot_ground_items; break;
+                    case 4: cfg_.loot_furniture = !cfg_.loot_furniture; break;
+                    case 5: cfg_.loot_herbs = !cfg_.loot_herbs; break;
+                    case 6: cfg_.loot_ores_and_wood = !cfg_.loot_ores_and_wood; break;
+                    case 7: cfg_.loot_gatherables = !cfg_.loot_gatherables; break;
+                    case 8: cfg_.loot_insects = !cfg_.loot_insects; break;
+                    case 9: cfg_.loot_critters = !cfg_.loot_critters; break;
+                    case 10: cfg_.loot_birds = !cfg_.loot_birds; break;
+                    case 11: cfg_.loot_fish = !cfg_.loot_fish; break;
+                    case 12: cfg_.stop_when_inventory_full = !cfg_.stop_when_inventory_full; break;
+                    case 14: cfg_.auto_butcher_birds = !cfg_.auto_butcher_birds; break;
+                    case 15: cfg_.auto_open_loot_bags = !cfg_.auto_open_loot_bags; break;
+                    case 16: cfg_.protect_released_creatures = !cfg_.protect_released_creatures; break;
+                    case 17: cfg_.pause_near_player_housing = !cfg_.pause_near_player_housing; break;
+                    case 18: cfg_.suppress_loot_notifications = !cfg_.suppress_loot_notifications; break;
+                    case 19: cfg_.loot_dropped_items_only = !cfg_.loot_dropped_items_only; break;
+                    case 20: cfg_.loot_unmined_ore_veins = !cfg_.loot_unmined_ore_veins; break;
+                    case 21: cfg_.allow_stealing = !cfg_.allow_stealing; break;
                     default: break;
                 }
                 changed = true;
@@ -1589,7 +1612,10 @@ void OverlayMenu::paint(HWND hwnd) {
         const std::wstring used_w = std::to_wstring(st.inventory.used_slots);
         const std::wstring max_w = std::to_wstring(st.inventory.max_slots);
         const uint32_t eff_reserve = cfg.stop_when_inventory_full ? cfg.inventory_free_slot_reserve : 0u;
-        if (st.inventory.is_full(eff_reserve)) {
+        if (st.paused_near_housing && cfg.pause_near_player_housing) {
+            inv_txt = tr.bag_housing;
+            inv_col = kColGold;
+        } else if (st.inventory.is_full(eff_reserve)) {
             inv_txt = format_ui_template(tr.bag_full_fmt, {{L"used", used_w}, {L"max", max_w}});
             inv_col = kColAccent;
         } else {
@@ -1706,57 +1732,46 @@ void OverlayMenu::paint(HWND hwnd) {
             {tr.toggle_labels[15].c_str(), cfg.allow_stealing, true},
         };
 
-        for (int i = 0; i < 16; ++i) {
-            const bool compact = (i >= 1 && i <= 12);
-            const bool hov = (hover_id_ == kIdToggleEnabled + i);
-            const int row_focus_idx = (i <= 12) ? (i + 1) : (i + 3);
-            const bool foc = (focus_row_ == row_focus_idx);
-            draw_round_box(mem_dc, l.toggles[i], hov ? kColCardHover : kColCard, foc ? kColAccent : kColBorder, 6);
-
+        static constexpr int kToggleFocusIdx[16] = {
+            1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 19, 20, 21
+        };
+        auto draw_toggle_card = [&](const RECT& rc, const wchar_t* label, bool on, bool warn_when_on,
+                                    bool compact, int ctrl_id, int foc_idx) {
+            const bool hov = (hover_id_ == ctrl_id);
+            const bool foc = (focus_row_ == foc_idx);
+            draw_round_box(mem_dc, rc, hov ? kColCardHover : kColCard, foc ? kColAccent : kColBorder, 6);
             SelectObject(mem_dc, compact ? font_small_ : font_body_);
-            RECT lbl_rc = l.toggles[i];
+            RECT lbl_rc = rc;
             lbl_rc.left += compact ? 9 : 12;
             lbl_rc.right -= compact ? 44 : 64;
-            SetTextColor(mem_dc, rows[i].warn_when_on && rows[i].on ? kColWarn : kColText);
-            DrawTextW(mem_dc, rows[i].label, -1, &lbl_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-
+            SetTextColor(mem_dc, warn_when_on && on ? kColWarn : kColText);
+            DrawTextW(mem_dc, label, -1, &lbl_rc, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
             const int pill_w = compact ? 34 : 42;
             const int pill_pad_r = compact ? 7 : 10;
-            const int pill_pad_y = compact ? 5 : 5;
-            RECT pill{l.toggles[i].right - pill_w - pill_pad_r, l.toggles[i].top + pill_pad_y,
-                      l.toggles[i].right - pill_pad_r, l.toggles[i].bottom - pill_pad_y};
-            const COLORREF on_col = rows[i].warn_when_on ? kColWarn : kColGreen;
-            draw_round_box(mem_dc, pill, rows[i].on ? on_col : kColTrack, rows[i].on ? on_col : kColBorder, 10);
+            const int pill_pad_y = 4;
+            RECT pill{rc.right - pill_w - pill_pad_r, rc.top + pill_pad_y,
+                      rc.right - pill_pad_r, rc.bottom - pill_pad_y};
+            const COLORREF on_col = warn_when_on ? kColWarn : kColGreen;
+            draw_round_box(mem_dc, pill, on ? on_col : kColTrack, on ? on_col : kColBorder, 10);
             const int knob_w = compact ? 12 : 15;
-            const int kx = rows[i].on ? (pill.right - knob_w - 2) : (pill.left + 2);
+            const int kx = on ? (pill.right - knob_w - 2) : (pill.left + 2);
             RECT knob{kx, pill.top + 2, kx + knob_w, pill.bottom - 2};
             draw_round_box(mem_dc, knob, kColText, kColText, 8);
-        }
+        };
 
-        // Row 7 Left: Suppress Loot Notifications toggle
-        {
-            const bool hov = (hover_id_ == kIdToggleSuppressNotif);
-            const bool foc = (focus_row_ == 14);
-            draw_round_box(mem_dc, l.toggle_suppress_notif, hov ? kColCardHover : kColCard, foc ? kColAccent : kColBorder, 6);
-            SelectObject(mem_dc, font_small_);
-            RECT lbl_rc = l.toggle_suppress_notif;
-            lbl_rc.left += 9;
-            lbl_rc.right -= 44;
-            SetTextColor(mem_dc, kColText);
-            DrawTextW(mem_dc, tr.toggle_suppress_loot_notif.c_str(), -1, &lbl_rc,
-                DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
-            RECT pill{l.toggle_suppress_notif.right - 34 - 7, l.toggle_suppress_notif.top + 5,
-                      l.toggle_suppress_notif.right - 7, l.toggle_suppress_notif.bottom - 5};
-            draw_round_box(mem_dc, pill, cfg.suppress_loot_notifications ? kColGreen : kColTrack,
-                cfg.suppress_loot_notifications ? kColGreen : kColBorder, 10);
-            const int kx = cfg.suppress_loot_notifications ? (pill.right - 12 - 2) : (pill.left + 2);
-            RECT knob{kx, pill.top + 2, kx + 12, pill.bottom - 2};
-            draw_round_box(mem_dc, knob, kColText, kColText, 8);
+        for (int i = 0; i < 16; ++i) {
+            const bool compact = (i >= 1 && i <= 12);
+            draw_toggle_card(l.toggles[i], rows[i].label, rows[i].on, rows[i].warn_when_on,
+                compact, kIdToggleEnabled + i, kToggleFocusIdx[i]);
         }
+        draw_toggle_card(l.toggle_insects, tr.toggle_insects.c_str(), cfg.loot_insects, false, true, kIdToggleInsects, 8);
+        draw_toggle_card(l.toggle_protect_released, tr.toggle_protect_released.c_str(), cfg.protect_released_creatures, false, true, kIdToggleProtectReleased, 16);
+        draw_toggle_card(l.toggle_pause_housing, tr.toggle_pause_housing.c_str(), cfg.pause_near_player_housing, false, true, kIdTogglePauseHousing, 17);
+        draw_toggle_card(l.toggle_suppress_notif, tr.toggle_suppress_loot_notif.c_str(), cfg.suppress_loot_notifications, false, false, kIdToggleSuppressNotif, 18);
 
-        // Row 7 Right: Free-Slot Reserve stepper (0..20)
+        // Row 6 Right: Free-Slot Reserve stepper (0..20)
         {
-            const bool foc = (focus_row_ == 15);
+            const bool foc = (focus_row_ == 13);
             draw_round_box(mem_dc, l.inv_reserve_row, kColCard, foc ? kColAccent : kColBorder, 6);
             SelectObject(mem_dc, font_small_);
             const std::wstring slots_w = std::to_wstring(cfg.inventory_free_slot_reserve);
@@ -1777,7 +1792,7 @@ void OverlayMenu::paint(HWND hwnd) {
         }
 
         SelectObject(mem_dc, font_section_);
-        SetTextColor(mem_dc, focus_row_ == 19 ? kColAccent : kColMuted);
+        SetTextColor(mem_dc, focus_row_ == 22 ? kColAccent : kColMuted);
         RECT rar_hdr{kPadX, l.rarities[0].top - 19, kWinWidth - kPadX, l.rarities[0].top - 3};
         DrawTextW(mem_dc, tr.sec_min_rarity.c_str(), -1, &rar_hdr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 

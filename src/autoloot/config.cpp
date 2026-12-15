@@ -620,6 +620,7 @@ AutoLootConfig parse_config_text(std::string_view text) {
     bool seen_loot_furniture = false;
     bool seen_loot_herbs = false;
     bool seen_loot_ores_and_wood = false;
+    bool seen_loot_insects = false;
     bool seen_loot_birds = false;
     bool seen_loot_fish = false;
     bool seen_sell_materials = false;
@@ -667,7 +668,10 @@ AutoLootConfig parse_config_text(std::string_view text) {
         } else if (key == "lootdroppeditemsonly" || key == "droppeditemsonly") {
             cfg.loot_dropped_items_only = parse_bool(val, cfg.loot_dropped_items_only);
         } else if (key == "lootgatherables") cfg.loot_gatherables = parse_bool(val, cfg.loot_gatherables);
-        else if (key == "lootcritters") cfg.loot_critters = parse_bool(val, cfg.loot_critters);
+        else if (key == "lootinsects") {
+            cfg.loot_insects = parse_bool(val, cfg.loot_insects);
+            seen_loot_insects = true;
+        } else if (key == "lootcritters") cfg.loot_critters = parse_bool(val, cfg.loot_critters);
         else if (key == "lootbirds") {
             cfg.loot_birds = parse_bool(val, cfg.loot_birds);
             seen_loot_birds = true;
@@ -687,6 +691,10 @@ AutoLootConfig parse_config_text(std::string_view text) {
             cfg.inventory_free_slot_reserve = parse_u32(val, cfg.inventory_free_slot_reserve);
         } else if (key == "suppresslootnotifications") {
             cfg.suppress_loot_notifications = parse_bool(val, cfg.suppress_loot_notifications);
+        } else if (key == "protectreleasedcreatures" || key == "protectplacedcreatures") {
+            cfg.protect_released_creatures = parse_bool(val, cfg.protect_released_creatures);
+        } else if (key == "pausenearplayerhousing" || key == "pausenearhousing") {
+            cfg.pause_near_player_housing = parse_bool(val, cfg.pause_near_player_housing);
         }
         else if (key == "allowstealing") cfg.allow_stealing = parse_bool(val, cfg.allow_stealing);
         else if (key == "requirepickupinteractionforgatherables") {
@@ -765,6 +773,10 @@ AutoLootConfig parse_config_text(std::string_view text) {
     if (!seen_loot_ores_and_wood) {
         cfg.loot_ores_and_wood = cfg.loot_gatherables;
     }
+    if (!seen_loot_insects) {
+        // Legacy INI upgrade safety: inherit LootCritters when LootInsects is absent.
+        cfg.loot_insects = cfg.loot_critters;
+    }
     if (!seen_loot_birds) {
         cfg.loot_birds = cfg.loot_critters;
     }
@@ -826,7 +838,9 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "LootDroppedItemsOnly=" << (clamped.loot_dropped_items_only ? 1 : 0) << "\n"
         << "; Collect other world gatherables and supplies (baskets, dried fish, ceramics, etc.).\n"
         << "LootGatherables=" << (clamped.loot_gatherables ? 1 : 0) << "\n"
-        << "; Catch live insects, butterflies, and small land critters directly into inventory.\n"
+        << "; Catch live insects and butterflies directly into inventory (independent from small land animals).\n"
+        << "LootInsects=" << (clamped.loot_insects ? 1 : 0) << "\n"
+        << "; Catch live small land animals and amphibians directly into inventory.\n"
         << "LootCritters=" << (clamped.loot_critters ? 1 : 0) << "\n"
         << "; Catch live birds directly into inventory (set 0 to leave birds alone).\n"
         << "LootBirds=" << (clamped.loot_birds ? 1 : 0) << "\n"
@@ -848,6 +862,10 @@ std::string build_default_config_ini(const AutoLootConfig& cfg) {
         << "InventoryFreeSlotReserve=" << clamped.inventory_free_slot_reserve << "\n"
         << "; Opt-in (default 0): suppress and clear the in-game ItemLog loot notification popups.\n"
         << "SuppressLootNotifications=" << (clamped.suppress_loot_notifications ? 1 : 0) << "\n"
+        << "; Keep 1 (default 1): exclude player-placed housing fish/insects/animals and prevent re-collecting creatures released from inventory.\n"
+        << "ProtectReleasedCreatures=" << (clamped.protect_released_creatures ? 1 : 0) << "\n"
+        << "; Keep 1 (default 1): automatically pause auto-looting when near player-owned housing.\n"
+        << "PauseNearPlayerHousing=" << (clamped.pause_near_player_housing ? 1 : 0) << "\n"
         << "; Keep 0 to skip stealable town/NPC items and prevent accidental crimes.\n"
         << "AllowStealing=" << (clamped.allow_stealing ? 1 : 0) << "\n"
         << "; Legacy option kept for compatibility. Gatherables and ground items now always require a verified pickup interaction.\n"

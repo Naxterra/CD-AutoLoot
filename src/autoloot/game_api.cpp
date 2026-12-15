@@ -1884,7 +1884,8 @@ bool seh_inspect_actor_basic(const ResolvedSymbols& syms, void* actor, bool chec
     uint32_t& out_key, uint8_t& out_type, bool& out_is_dead,
     bool& out_has_unlooted_dead_drops, void*& out_loot_comp, void*& out_gimmick_comp,
     uint32_t& out_hier_parent_key, uint32_t& out_hier_root_key,
-    uint16_t& out_char_key, bool& out_is_alive_critter) noexcept {
+    uint16_t& out_char_key, bool& out_is_alive_critter,
+    uint32_t* out_status_owner_key = nullptr) noexcept {
     out_key = 0;
     out_type = 0;
     out_is_dead = false;
@@ -1895,6 +1896,9 @@ bool seh_inspect_actor_basic(const ResolvedSymbols& syms, void* actor, bool chec
     out_hier_root_key = 0;
     out_char_key = 0;
     out_is_alive_critter = false;
+    if (out_status_owner_key) {
+        *out_status_owner_key = 0u;
+    }
     bool need_native_dead_check = false;
     __try {
         const auto* a = reinterpret_cast<const uint8_t*>(actor);
@@ -1939,6 +1943,14 @@ bool seh_inspect_actor_basic(const ResolvedSymbols& syms, void* actor, bool chec
                 const auto* ctrl_comp = *reinterpret_cast<const uint8_t* const*>(comps + 0x40);
                 const uint32_t ctrl_flags = ctrl_comp ? *reinterpret_cast<const uint32_t*>(ctrl_comp + 0x98) : 0u;
                 out_is_alive_critter = is_critter_alive_and_catchable(is_dead, status_flags, ctrl_flags);
+                if (out_status_owner_key) {
+                    *out_status_owner_key = *reinterpret_cast<const uint32_t*>(char_comp + 0x320);
+                }
+                const auto* hier_comp = *reinterpret_cast<const uint8_t* const*>(comps + 0x1B8);
+                if (hier_comp) {
+                    out_hier_parent_key = *reinterpret_cast<const uint32_t*>(hier_comp + 0x1C);
+                    out_hier_root_key = *reinterpret_cast<const uint32_t*>(hier_comp + 0x38);
+                }
             }
         }
 
@@ -3631,7 +3643,8 @@ bool seh_lookup_server_actor_ref(const ResolvedSymbols& syms, uint32_t target_ac
 }
 
 bool seh_is_server_critter_alive_and_catchable(void* target_actor, uint32_t target_actor_key,
-    void* self_player, bool allow_stealing, bool& out_catchable, bool& out_owned_blocked) noexcept {
+    void* self_player, bool allow_stealing, bool protect_released_creatures,
+    bool& out_catchable, bool& out_owned_blocked) noexcept {
     out_catchable = false;
     out_owned_blocked = false;
     __try {
@@ -3664,9 +3677,18 @@ bool seh_is_server_critter_alive_and_catchable(void* target_actor, uint32_t targ
         // CommonStatusActorComponent + 0x308 holds the ownership block:
         //   +0x318 (u32) = owning faction count, +0x320 (u32) = owner actor key, +0x324 (u8) = owned flag.
         // Catches NPC-hooked fish (on Fishing Hooks) and NPC/faction-owned critters before 0x0804 triggers Crime: Theft.
+        const uint32_t owner_key = *reinterpret_cast<const uint32_t*>(status_comp + 0x320);
+        uint32_t srv_hier_parent = 0u;
+        const auto* srv_hier = *reinterpret_cast<const uint8_t* const*>(comps + 0x1B8);
+        if (srv_hier) {
+            srv_hier_parent = *reinterpret_cast<const uint32_t*>(srv_hier + 0x1C);
+        }
+        if (protect_released_creatures && is_critter_owned_by_player(owner_key, srv_hier_parent, 0u, self_actor_key)) {
+            out_owned_blocked = true;
+            return true;
+        }
         if (!allow_stealing) {
             const uint32_t faction_cnt = *reinterpret_cast<const uint32_t*>(status_comp + 0x318);
-            const uint32_t owner_key = *reinterpret_cast<const uint32_t*>(status_comp + 0x320);
             const uint8_t owned_flag = status_comp[0x324];
             if (is_critter_owned_by_others(owner_key, owned_flag, faction_cnt, target_actor_key, self_actor_key)) {
                 out_owned_blocked = true;
@@ -3729,11 +3751,12 @@ void execute_server_loot_task(const ResolvedSymbols& syms, const void* raw_ctx, 
         bool catchable = false;
         bool owned_blocked = false;
         const bool allow_steal = (payload.flags & kServerLootFlagAllowStealing) != 0u;
+        const bool protect_released = (payload.flags & kServerLootFlagProtectReleasedCreatures) != 0u;
         const bool looked_up = seh_lookup_server_actor_ref(syms, out.actor_key, ref, ref_acquired, out);
         if (looked_up && ref.valid != 0 && ref.actor != nullptr) {
             out.actor_found = true;
             if (!seh_is_server_critter_alive_and_catchable(ref.actor, out.actor_key, self_player, allow_steal,
-                    catchable, owned_blocked)) {
+                    protect_released, catchable, owned_blocked)) {
                 out.executed = false;
                 out.error_code = 0xE0000012u;
                 catchable = false;
@@ -6296,6 +6319,9 @@ SellSweepSummary GameBridge::run_sell_sweep(const AutoLootConfig& cfg, SellSched
         if (seh_dispatch_server_sell(syms_, world.self_actor_key, world.self_session_id,
                 act.slot_no, act.item_key, act.count, item_flags)) {
             sell_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms, act.bag_type);
+            if (act.category == AutoSellCategory::Critters || act.category == AutoSellCategory::Fish) {
+                released_tracker_.note_mod_removed_item(act.item_key, act.count, now_ms);
+            }
             ++summary.dispatched_sells;
         }
     }
@@ -6461,6 +6487,7 @@ UseBoxSweepSummary GameBridge::run_use_box_sweep(const AutoLootConfig& cfg, UseB
                 act.slot_no, act.item_key, act.item_use_idx, flags)) {
             use_scheduler.record_dispatched(act.slot_no, act.item_key, now_ms);
             if (act.kind == UseBoxKind::Bird) {
+                released_tracker_.note_mod_removed_item(act.item_key, act.count, now_ms);
                 ++summary.dispatched_birds;
             } else if (act.kind == UseBoxKind::LootBag) {
                 ++summary.dispatched_bags;
@@ -7025,6 +7052,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
     }
     const bool critters_available = syms_.can_loot_critters();
     if (!critters_available) {
+        effective_cfg.loot_insects = false;
         effective_cfg.loot_critters = false;
         effective_cfg.loot_birds = false;
         effective_cfg.loot_fish = false;
@@ -7033,17 +7061,66 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
         effective_cfg.loot_ground_items || effective_cfg.loot_furniture ||
         effective_cfg.loot_herbs || effective_cfg.loot_ores_and_wood || effective_cfg.loot_gatherables;
     const bool any_critter_category_enabled =
-        effective_cfg.loot_critters || effective_cfg.loot_birds || effective_cfg.loot_fish;
+        effective_cfg.loot_insects || effective_cfg.loot_critters || effective_cfg.loot_birds || effective_cfg.loot_fish;
+
+    if (released_tracker_epoch_ != world_epoch_) {
+        released_tracker_.clear();
+        logged_near_housing_ = false;
+        released_tracker_epoch_ = world_epoch_;
+    }
+    if (effective_cfg.protect_released_creatures && any_critter_category_enabled && syms_.can_filter_rarity()) {
+        if (sell_scan_slots_.size() < kMaxSaneInventorySlots) {
+            sell_scan_slots_.resize(kMaxSaneInventorySlots);
+            sell_scan_keys_.resize(kMaxSaneInventorySlots);
+            sell_scan_counts_.resize(kMaxSaneInventorySlots);
+            sell_scan_locked_.resize(kMaxSaneInventorySlots);
+        }
+        size_t occupied_count = 0;
+        uint32_t scanned_slots = 0;
+        bool* locked_ptr = reinterpret_cast<bool*>(sell_scan_locked_.data());
+        if (seh_read_main_inventory_slots(world.self_player_actor, sell_scan_slots_.data(), sell_scan_keys_.data(),
+                sell_scan_counts_.data(), locked_ptr, kMaxSaneInventorySlots, occupied_count, scanned_slots)) {
+            std::unordered_map<uint16_t, int64_t> bag_creature_counts;
+            for (size_t si = 0; si < occupied_count; ++si) {
+                const uint16_t ik = sell_scan_keys_[si];
+                const int64_t cnt = sell_scan_counts_[si];
+                if (ik == 0xFFFFu || cnt <= 0) {
+                    continue;
+                }
+                ItemStaticCacheEntry item_st{};
+                if (lookup_item_static_cached(ik, item_st) && is_catchable_creature_item_type(item_st.item_type)) {
+                    bag_creature_counts[ik] += cnt;
+                }
+            }
+            released_tracker_.observe_inventory(bag_creature_counts, now_ms);
+            released_tracker_.prune(now_ms);
+        }
+    }
 
     const float max_dist_units = effective_cfg.range_meters * units_per_meter;
     const float max_dist_sq = max_dist_units * max_dist_units;
+    constexpr float kHousingScanRadiusMeters = 35.0f;
+    const float housing_dist_units = kHousingScanRadiusMeters * units_per_meter;
+    const float housing_dist_sq = housing_dist_units * housing_dist_units;
+    const float scan_limit_sq = effective_cfg.pause_near_player_housing
+        ? ((housing_dist_sq > max_dist_sq) ? housing_dist_sq : max_dist_sq)
+        : max_dist_sq;
 
     std::vector<LootCandidate> candidates;
     candidates.reserve(64);
     // Track live critters/fish linked to owned NPC gimmicks (e.g. NPC fishermen's Fishing Hooks gKey=6906,
     // whose +0x1E0 points to the hooked Tench/Bass actor key) so they are never stolen when AllowStealing=0.
     std::unordered_set<uint32_t> owned_critter_keys;
+    std::unordered_set<uint32_t> housing_gimmick_actor_keys;
     std::unordered_set<uint32_t> intact_world_actor_keys;
+    bool near_player_housing = false;
+    struct PendingCritterMeta {
+        size_t cand_index = 0;
+        uint32_t status_owner_key = 0;
+        uint32_t hier_parent_key = 0;
+        uint32_t hier_root_key = 0;
+    };
+    std::vector<PendingCritterMeta> pending_critter_checks;
     struct PendingDropMeta {
         size_t cand_index = 0;
         uint32_t holder_actor_key = 0;
@@ -7058,19 +7135,21 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
         if (!seh_read_prox_entry(world.prox_entries_base + static_cast<size_t>(i) * 0x28, entry)) {
             continue;
         }
-        // Skip invalid or negative entries without aborting the scan; break only once past max_dist_sq.
+        // Skip invalid or negative entries without aborting the scan; break only once past scan_limit_sq.
         if (!std::isfinite(entry.dist_sq) || entry.dist_sq < 0.0f) {
             continue;
         }
-        if (entry.dist_sq > max_dist_sq) {
+        if (entry.dist_sq > scan_limit_sq) {
             break;
         }
         // Do NOT filter on entry.flag2 (camera/LOS cone flag); loot everything within 360 degrees of range.
         if (entry.flag1 != 0) {
             continue;
         }
-
-        ++summary.scanned_actors;
+        const bool within_loot_range = (entry.dist_sq <= max_dist_sq);
+        if (within_loot_range) {
+            ++summary.scanned_actors;
+        }
 
         uint32_t actor_key = 0;
         uint8_t actor_type = 0;
@@ -7082,9 +7161,10 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
         uint32_t hier_root_key = 0;
         uint16_t char_key = 0;
         bool is_alive_critter = false;
-        if (!seh_inspect_actor_basic(syms_, entry.actor, effective_cfg.loot_dead_bodies,
+        uint32_t status_owner_key = 0;
+        if (!seh_inspect_actor_basic(syms_, entry.actor, within_loot_range && effective_cfg.loot_dead_bodies,
                 actor_key, actor_type, is_dead, has_dead_drops, loot_comp, gimmick_comp,
-                hier_parent_key, hier_root_key, char_key, is_alive_critter)) {
+                hier_parent_key, hier_root_key, char_key, is_alive_critter, &status_owner_key)) {
             continue;
         }
 
@@ -7101,7 +7181,7 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
             intact_world_actor_keys.insert(actor_key);
         }
 
-        if (!cand.is_self && actor_type == kActorTypeCritter && is_alive_critter && critters_available &&
+        if (within_loot_range && !cand.is_self && actor_type == kActorTypeCritter && is_alive_critter && critters_available &&
             any_critter_category_enabled) {
             CharacterCritterCacheEntry crit_st{};
             if (lookup_character_push_item_cached(char_key, crit_st) && crit_st.push_item_key != 0xFFFFu) {
@@ -7114,12 +7194,24 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                     cand.item_rarity = item_st.rarity;
                     cand.has_known_rarity = true;
                     cand.is_fish_critter = is_fish_item_type(item_st.item_type);
+                    cand.is_insect_critter = is_insect_item_type(item_st.item_type);
                     cand.has_known_critter_type = true;
+                }
+                if (effective_cfg.protect_released_creatures) {
+                    const float dist_m = (units_per_meter > 0.0f) ? (cand.distance_units / units_per_meter) : cand.distance_units;
+                    const bool owned_by_player = is_critter_owned_by_player(
+                        status_owner_key, hier_parent_key, hier_root_key, world.self_actor_key);
+                    const bool tracked_released = released_tracker_.observe_and_check_critter(
+                        actor_key, crit_st.push_item_key, dist_m, now_ms);
+                    cand.is_player_placed_or_released_critter = owned_by_player || tracked_released;
+                    pending_critter_checks.push_back(PendingCritterMeta{
+                        candidates.size(), status_owner_key, hier_parent_key, hier_root_key});
                 }
             }
         } else if (!cand.is_self && actor_type == kActorTypeGimmick && gimmick_comp &&
-                   ((gimmicks_safe && any_gimmick_category_enabled) ||
-                    (!effective_cfg.allow_stealing && critters_available && any_critter_category_enabled))) {
+                   ((within_loot_range && gimmicks_safe && any_gimmick_category_enabled) ||
+                    (within_loot_range && !effective_cfg.allow_stealing && critters_available && any_critter_category_enabled) ||
+                    effective_cfg.pause_near_player_housing || effective_cfg.protect_released_creatures)) {
             RawGimmickDynamic dyn{};
             if (seh_inspect_gimmick_dynamic(syms_, gimmick_comp, hier_parent_key, hier_root_key,
                     world.self_actor_key, dyn)) {
@@ -7130,7 +7222,55 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                     dyn.owner_actor_key != 0u && dyn.owner_actor_key != world.self_actor_key) {
                     owned_critter_keys.insert(dyn.owner_actor_key);
                 }
-                if (!gimmicks_safe || !any_gimmick_category_enabled) {
+                bool gimmick_is_housing = false;
+                bool is_ammo_direct_item = false;
+                if (dyn.has_direct_item && dyn.direct_item_key != 0xFFFFu) {
+                    ItemStaticCacheEntry item_st{};
+                    if (lookup_item_static_cached(dyn.direct_item_key, item_st)) {
+                        gimmick_is_housing = item_st.is_furniture;
+                        if (dyn.active) {
+                            cand.item_rarity = item_st.rarity;
+                            cand.has_known_rarity = true;
+                            cand.is_non_lootable_internal_item = is_non_lootable_internal_item_type(item_st.item_type);
+                            cand.is_furniture_item = item_st.is_furniture;
+                            is_ammo_direct_item = (item_st.item_type == kItemTypeAmmo);
+                        }
+                    } else if (dyn.active && within_loot_range) {
+                        // Fail closed whenever the direct item type cannot be verified (lookup miss, fallback row,
+                        // or unresolved ItemStaticInfo symbols after a game update).
+                        cand.is_non_lootable_internal_item = true;
+                    }
+                }
+                if (dyn.gimmick_key != 0xFFFFu) {
+                    GimmickStaticCacheEntry st{};
+                    if (lookup_gimmick_static_cached(dyn.gimmick_key, st)) {
+                        gimmick_is_housing = gimmick_is_housing || st.is_housing_gimmick;
+                        if (dyn.active && within_loot_range && gimmicks_safe && any_gimmick_category_enabled) {
+                            cand.has_gather_drops = st.has_gather_drops;
+                            cand.has_pickup_interaction = st.has_pickup_interaction;
+                            cand.has_steal_interaction = st.has_steal_interaction;
+                            cand.has_thief_pickup_interaction = st.has_thief_pickup_interaction;
+                            cand.steal_check_completed = st.steal_check_completed;
+                            cand.is_furniture_item = cand.is_furniture_item || st.is_housing_gimmick;
+                            cand.gather_sub_kind = st.gather_sub_kind;
+                            cand.has_known_gather_sub_kind = st.has_known_gather_sub_kind;
+                            cand.is_unmined_ore_vein = st.is_unmined_ore_vein;
+                            pending_drop_checks.push_back(PendingDropMeta{
+                                candidates.size(), dyn.holder_actor_key, hier_parent_key,
+                                st.is_drop_pouch_gimmick, is_ammo_direct_item});
+                        }
+                    }
+                }
+                if (gimmick_is_housing) {
+                    if (actor_key != 0u) {
+                        housing_gimmick_actor_keys.insert(actor_key);
+                    }
+                    if (effective_cfg.pause_near_player_housing && entry.dist_sq <= housing_dist_sq &&
+                        is_player_owned_housing_gimmick(true, dyn.owner_actor_key, world.self_actor_key)) {
+                        near_player_housing = true;
+                    }
+                }
+                if (!within_loot_range || !gimmicks_safe || !any_gimmick_category_enabled) {
                     continue;
                 }
                 cand.gimmick_key = dyn.gimmick_key;
@@ -7138,48 +7278,42 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                 cand.has_direct_item = dyn.has_direct_item;
                 cand.is_owned_by_others = dyn.is_owned_by_others;
                 cand.is_attached_to_player = dyn.is_attached_to_player;
-                bool is_ammo_direct_item = false;
-                if (dyn.active && dyn.has_direct_item && dyn.direct_item_key != 0xFFFFu) {
-                    ItemStaticCacheEntry item_st{};
-                    if (lookup_item_static_cached(dyn.direct_item_key, item_st)) {
-                        cand.item_rarity = item_st.rarity;
-                        cand.has_known_rarity = true;
-                        cand.is_non_lootable_internal_item = is_non_lootable_internal_item_type(item_st.item_type);
-                        cand.is_furniture_item = item_st.is_furniture;
-                        is_ammo_direct_item = (item_st.item_type == kItemTypeAmmo);
-                    } else {
-                        // Fail closed whenever the direct item type cannot be verified (lookup miss, fallback row,
-                        // or unresolved ItemStaticInfo symbols after a game update).
-                        cand.is_non_lootable_internal_item = true;
-                    }
-                }
-                if (dyn.active) {
-                    GimmickStaticCacheEntry st{};
-                    if (lookup_gimmick_static_cached(dyn.gimmick_key, st)) {
-                        cand.has_gather_drops = st.has_gather_drops;
-                        cand.has_pickup_interaction = st.has_pickup_interaction;
-                        cand.has_steal_interaction = st.has_steal_interaction;
-                        cand.has_thief_pickup_interaction = st.has_thief_pickup_interaction;
-                        cand.steal_check_completed = st.steal_check_completed;
-                        cand.is_furniture_item = cand.is_furniture_item || st.is_housing_gimmick;
-                        cand.gather_sub_kind = st.gather_sub_kind;
-                        cand.has_known_gather_sub_kind = st.has_known_gather_sub_kind;
-                        cand.is_unmined_ore_vein = st.is_unmined_ore_vein;
-                        pending_drop_checks.push_back(PendingDropMeta{
-                            candidates.size(), dyn.holder_actor_key, hier_parent_key,
-                            st.is_drop_pouch_gimmick, is_ammo_direct_item});
-                    }
-                }
             }
         }
 
-        candidates.push_back(cand);
+        if (within_loot_range) {
+            candidates.push_back(cand);
+        }
+    }
+
+    if (effective_cfg.pause_near_player_housing && near_player_housing) {
+        summary.paused_near_housing = true;
+        if (!logged_near_housing_) {
+            logged_near_housing_ = true;
+            Logger::instance().info("Player-owned housing detected nearby; auto-looting paused.");
+        }
+        return summary;
+    }
+    if (logged_near_housing_) {
+        logged_near_housing_ = false;
+        Logger::instance().info("Left player-owned housing area; auto-looting resumed.");
     }
 
     if (!owned_critter_keys.empty()) {
         for (auto& c : candidates) {
             if (c.actor_type == kActorTypeCritter && owned_critter_keys.count(c.actor_key) != 0u) {
                 c.is_owned_by_others = true;
+            }
+        }
+    }
+    if (!housing_gimmick_actor_keys.empty() && !pending_critter_checks.empty()) {
+        for (const auto& cm : pending_critter_checks) {
+            if (cm.cand_index < candidates.size()) {
+                if ((cm.status_owner_key != 0u && housing_gimmick_actor_keys.count(cm.status_owner_key) != 0u) ||
+                    (cm.hier_parent_key != 0u && housing_gimmick_actor_keys.count(cm.hier_parent_key) != 0u) ||
+                    (cm.hier_root_key != 0u && housing_gimmick_actor_keys.count(cm.hier_root_key) != 0u)) {
+                    candidates[cm.cand_index].is_player_placed_or_released_critter = true;
+                }
             }
         }
     }
@@ -7232,7 +7366,10 @@ SweepSummary GameBridge::run_loot_sweep(const AutoLootConfig& cfg, LootScheduler
                 break;
             case LootActionKind::Critter:
                 if (critters_available) {
-                    const uint8_t loot_flags = effective_cfg.allow_stealing ? kServerLootFlagAllowStealing : 0u;
+                    uint8_t loot_flags = effective_cfg.allow_stealing ? kServerLootFlagAllowStealing : 0u;
+                    if (effective_cfg.protect_released_creatures) {
+                        loot_flags |= kServerLootFlagProtectReleasedCreatures;
+                    }
                     ok = seh_dispatch_server_direct_loot(syms_, world.self_actor_key, world.self_session_id,
                         act.actor_key, LootActionKind::Critter, act.gimmick_key, loot_flags);
                     if (ok) {

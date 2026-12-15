@@ -13,6 +13,7 @@ struct UiStrings {
     std::wstring header_hint;
     std::wstring bag_full_fmt;
     std::wstring bag_fmt;
+    std::wstring bag_housing;
     std::wstring world_idle;
     std::wstring tab_loot_on;
     std::wstring tab_loot_off;
@@ -25,6 +26,9 @@ struct UiStrings {
     std::wstring range_fmt;
     std::wstring sec_loot_types;
     std::array<std::wstring, 16> toggle_labels;
+    std::wstring toggle_insects;
+    std::wstring toggle_protect_released;
+    std::wstring toggle_pause_housing;
     std::wstring toggle_suppress_loot_notif;
     std::wstring inv_reserve_fmt;
     std::wstring sec_min_rarity;

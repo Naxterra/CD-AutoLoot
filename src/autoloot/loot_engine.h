@@ -104,8 +104,12 @@ struct LootCandidate {
     bool has_catchable_critter = false;
     // True when a catchable critter's pushToInventoryItemKey resolves to eItemType::Fish (0x10).
     bool is_fish_critter = false;
-    // True when a catchable critter's ItemStaticInfo eItemType was resolved (false triggers fail-safe skip when LootFish=0).
+    // True when a catchable critter's pushToInventoryItemKey resolves to eItemType::Insect (0x1A).
+    bool is_insect_critter = false;
+    // True when a catchable critter's ItemStaticInfo eItemType was resolved (false triggers fail-safe skip when sub-toggles differ).
     bool has_known_critter_type = false;
+    // True when a catchable critter is player-owned/housing-placed or was intentionally released from inventory.
+    bool is_player_placed_or_released_critter = false;
     // True when a catchable critter's CharacterStaticInfo + 0x74 TribeInfo resolves to _isBird (+0x15) != 0.
     bool is_bird_critter = false;
     // True when TribeInfo was resolved for a catchable critter (false triggers fail-safe skip when LootBirds=0).
@@ -242,6 +246,7 @@ constexpr uint32_t kNaxServerSellMagic = 0x4E415853u;
 constexpr uint32_t kNaxServerUseBoxMagic = 0x4E415855u;
 constexpr uint8_t kServerLootFlagAllowStealing = 0x01u;
 constexpr uint8_t kServerLootFlagAllowUnminedOreVein = 0x02u;
+constexpr uint8_t kServerLootFlagProtectReleasedCreatures = 0x04u;
 constexpr uint8_t kServerSellFlagProtectTools = 0x01u;
 constexpr uint8_t kServerSellFlagSellLearnedPapers = 0x02u;
 constexpr uint8_t kServerSellFlagProtectCampDonation = 0x04u;
@@ -276,8 +281,10 @@ NaxServerUseBoxPayload make_server_use_box_payload(uint16_t slot_no, uint16_t it
 // Verified across all 223 catchable CharacterStaticInfo entries in CrimsonDesert.exe:
 // all 96 live swimming fish & aquatic fishing creatures resolve to eItemType::Fish (0x10).
 constexpr uint8_t kItemTypeAmmo = 0x00u;
+constexpr uint8_t kItemTypeAmphibian = 0x01u;
 constexpr uint8_t kItemTypeAnimal = 0x02u;
 constexpr uint8_t kItemTypeFish = 0x10u;
+constexpr uint8_t kItemTypeInsect = 0x1Au;
 constexpr uint8_t kItemTypeMaterial = 0x1Fu;
 constexpr uint8_t kItemTypePackage = 0x23u;
 constexpr uint16_t kItemCategoryArrows = 53u;
@@ -326,6 +333,12 @@ constexpr uint8_t kItemTypeRecipe = 0x30u;
 constexpr uint16_t kItemCategoryDocument = 202u;
 
 bool is_fish_item_type(uint8_t item_type) noexcept;
+bool is_insect_item_type(uint8_t item_type) noexcept;
+bool is_catchable_creature_item_type(uint8_t item_type) noexcept;
+bool is_critter_owned_by_player(uint32_t status_owner_key_320, uint32_t hier_parent_key,
+    uint32_t hier_root_key, uint32_t self_actor_key) noexcept;
+bool is_player_owned_housing_gimmick(bool is_housing_gimmick, uint32_t owner_actor_key,
+    uint32_t self_actor_key) noexcept;
 bool is_quest_typed_readable_item_type(uint8_t item_type) noexcept;
 bool is_readable_knowledge_item_type(uint8_t item_type, uint16_t category_idx) noexcept;
 bool append_unique_knowledge_index(uint16_t kn_idx, uint16_t* out_idxs, uint8_t& out_count,
@@ -689,6 +702,49 @@ private:
     };
 
     std::unordered_map<uint16_t, AttemptState> attempts_;
+};
+
+// Tracks catchable creature items (insects, fish, amphibians, animals) manually released or placed
+// from the player's Main Inventory so Auto-Loot never immediately scoops them back up.
+class ReleasedCreatureTracker {
+public:
+    static constexpr uint64_t kReleaseWindowMs = 12000ULL;
+    static constexpr uint64_t kModCreditTtlMs = 10000ULL;
+    static constexpr uint64_t kProtectedAbsenceGraceMs = 60000ULL;
+    static constexpr float kReleaseRadiusMeters = 18.0f;
+
+    // Record a creature item removal performed by Nax-AutoLoot itself (Auto-Sell / Auto-Butcher)
+    // so mod-driven inventory decreases never falsely trigger release protection.
+    // Ignored until observe_inventory() has initialized, and automatically expires after kModCreditTtlMs.
+    void note_mod_removed_item(uint16_t item_key, int64_t count, uint64_t now_ms);
+
+    // Compare current Main Inventory creature item counts against the previous snapshot and open
+    // a release protection window for any creature item_key whose count dropped due to player action.
+    void observe_inventory(const std::unordered_map<uint16_t, int64_t>& bag_creature_counts, uint64_t now_ms);
+
+    // Observe a live catchable creature in proximity and return true if it should be protected
+    // (already marked released, or newly spawned near the player during an active release window).
+    bool observe_and_check_critter(uint32_t actor_key, uint16_t push_item_key,
+        float distance_meters, uint64_t now_ms);
+
+    void prune(uint64_t now_ms);
+    void clear();
+
+private:
+    struct ModCredit {
+        int64_t count = 0;
+        uint64_t timestamp_ms = 0;
+    };
+
+    bool initialized_ = false;
+    std::unordered_map<uint16_t, int64_t> last_bag_counts_;
+    std::unordered_map<uint16_t, ModCredit> mod_removed_credits_;
+    // item_key -> timestamp when player manually decreased this creature item in Main Inventory.
+    std::unordered_map<uint16_t, uint64_t> active_release_windows_;
+    // actor_key -> first timestamp seen alive (used to distinguish newly released actors from pre-existing wild ones).
+    std::unordered_map<uint32_t, uint64_t> seen_actors_;
+    // actor_key -> last timestamp seen alive (protected from auto-catch while alive in the world).
+    std::unordered_map<uint32_t, uint64_t> protected_actors_;
 };
 
 } // namespace nax

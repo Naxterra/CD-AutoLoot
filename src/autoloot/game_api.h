@@ -260,6 +260,7 @@ struct SweepSummary {
     float effective_units_per_meter = 100.0f;
     InventoryCapacity inventory{};
     bool paused_inventory_full = false;
+    bool paused_near_housing = false;
     bool world_ready = false;
 
     uint32_t total_dispatched() const noexcept {
@@ -378,12 +379,15 @@ private:
     ResolvedSymbols syms_{};
     bool logged_unit_scale_ = false;
     bool logged_inventory_full_ = false;
+    bool logged_near_housing_ = false;
     bool logged_general_store_ = false;
     bool logged_quest_guard_unavailable_ = false;
     bool logged_romance_gift_guard_unavailable_ = false;
     uint64_t world_ready_since_ms_ = 0;
     uint64_t world_epoch_ = 0;
     uint64_t read_doc_epoch_ = 0;
+    uint64_t released_tracker_epoch_ = 0;
+    ReleasedCreatureTracker released_tracker_;
     void mark_world_not_ready() noexcept {
         if (world_ready_since_ms_ != 0) {
             world_ready_since_ms_ = 0;
