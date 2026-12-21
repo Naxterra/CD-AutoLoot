@@ -48,4 +48,4 @@ Run `.\build.ps1` in PowerShell with Visual Studio Build Tools (MSVC x64 + CMake
 
 ## License
 
-Licensed under the Nax Source-Available License 1.0. See [LICENSE](./LICENSE) and [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt).
+Licensed under the Nax Source-Available License 1.1. See [LICENSE](./LICENSE) and [THIRD-PARTY-NOTICES.txt](./THIRD-PARTY-NOTICES.txt).
